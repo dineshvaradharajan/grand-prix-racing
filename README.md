@@ -20,3 +20,12 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
 - `src/main.js` – track, physics, AI, HUD, race flow
+
+## Car model credits
+- Ferrari: "2026 Ferrari SF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-ferrari-sf-26-e5ca6cecdc42449283f4bed27360f2a7
+- Mercedes: "2026 Mercedes W17" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-mercedes-w17-b806f1e70aa343219e7158169549b97b
+- Red Bull: "2026 Red Bull Racing RB22" by VTX (https://sketchfab.com/VTX_car) — CC BY-NC-SA 4.0 (non-commercial) — https://sketchfab.com/3d-models/2026-red-bull-racing-rb22-acc6b24fdc834129b4093a67f584132f
+- McLaren: "F1 2025 McLaren MCL39" by shunqi (https://sketchfab.com/shunqi) — CC BY 4.0 — https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34
+- Aston Martin: "Aston Martin F1 AMR23 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/aston-martin-f1-amr23-2023-f6ba825a43b146a9b669934a4e1fd529
+- Alpine: "Alpine A523 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/alpine-a523-2023-e97c2bb620d8461c92a03d007d63188c
+- Williams: "2025 Williams f1 car" by bachlamanh406 (https://sketchfab.com/bachlamanh406) — CC BY 4.0 — https://sketchfab.com/3d-models/2025-williams-f1-car-36c9e213064741e681b414e40ac3078b

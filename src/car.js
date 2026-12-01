@@ -10,13 +10,13 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // to that team's line. Teams without a model use the built-in car design below.
 // 2026 grid. Colours approximate each team's livery; names are plain text only (no logos).
 export const TEAMS = [
-  { id: 'ferrari', name: 'Ferrari', primary: '#e10600', secondary: '#141414', accent: '#ffffff', num: 16 },
-  { id: 'mclaren', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 4 },
-  { id: 'redbull', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 1 },
-  { id: 'mercedes', name: 'Mercedes', primary: '#c4c9cc', secondary: '#0e0e0e', accent: '#00d7b6', num: 63 },
-  { id: 'aston', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
-  { id: 'alpine', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
-  { id: 'williams', name: 'Williams', primary: '#0a35b8', secondary: '#061a5c', accent: '#64c4ff', num: 23 },
+  { id: 'ferrari', model: 'assets/cars/ferrari.glb', name: 'Ferrari', primary: '#e10600', secondary: '#141414', accent: '#ffffff', num: 16 },
+  { id: 'mclaren', model: 'assets/cars/mclaren.glb', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 4 },
+  { id: 'redbull', model: 'assets/cars/redbull.glb', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 1 },
+  { id: 'mercedes', model: 'assets/cars/mercedes.glb', name: 'Mercedes', primary: '#c4c9cc', secondary: '#0e0e0e', accent: '#00d7b6', num: 63 },
+  { id: 'aston', model: 'assets/cars/aston.glb', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
+  { id: 'alpine', model: 'assets/cars/alpine.glb', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
+  { id: 'williams', model: 'assets/cars/williams.glb', name: 'Williams', primary: '#0a35b8', secondary: '#061a5c', accent: '#64c4ff', num: 23 },
   { id: 'rb', name: 'Racing Bulls', primary: '#f2f4f8', secondary: '#1b3fd1', accent: '#e2062c', num: 30 },
   { id: 'haas', name: 'Haas', primary: '#f5f5f5', secondary: '#101010', accent: '#e6002b', num: 87 },
   { id: 'audi', name: 'Audi', primary: '#b9bec2', secondary: '#151515', accent: '#f50537', num: 27 },
