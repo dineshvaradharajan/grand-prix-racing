@@ -29,3 +29,7 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 - Aston Martin: "Aston Martin F1 AMR23 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/aston-martin-f1-amr23-2023-f6ba825a43b146a9b669934a4e1fd529
 - Alpine: "Alpine A523 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/alpine-a523-2023-e97c2bb620d8461c92a03d007d63188c
 - Williams: "2025 Williams f1 car" by bachlamanh406 (https://sketchfab.com/bachlamanh406) — CC BY 4.0 — https://sketchfab.com/3d-models/2025-williams-f1-car-36c9e213064741e681b414e40ac3078b
+- Racing Bulls: "Visa Cash App Red Bull Racing VCARB01" by bachlamanh406 (https://sketchfab.com/bachlamanh406) — CC BY 4.0 — https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97
+- Cadillac: "2026 Cadillac MAC-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-cadillac-mac-26-95bcd37aa7c649779efc33b90b6c023e
+- Haas: "2026 Haas VF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-haas-vf-26-1f41e03886724bc6acd16c92402989bc
+- Audi: "2026 Audi R26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-audi-r26-32bf228264b047669b100b0f1b8769ac

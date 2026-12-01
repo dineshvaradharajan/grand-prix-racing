@@ -17,10 +17,10 @@ export const TEAMS = [
   { id: 'aston', model: 'assets/cars/aston.glb', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
   { id: 'alpine', model: 'assets/cars/alpine.glb', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
   { id: 'williams', model: 'assets/cars/williams.glb', name: 'Williams', primary: '#0a35b8', secondary: '#061a5c', accent: '#64c4ff', num: 23 },
-  { id: 'rb', name: 'Racing Bulls', primary: '#f2f4f8', secondary: '#1b3fd1', accent: '#e2062c', num: 30 },
-  { id: 'haas', name: 'Haas', primary: '#f5f5f5', secondary: '#101010', accent: '#e6002b', num: 87 },
-  { id: 'audi', name: 'Audi', primary: '#b9bec2', secondary: '#151515', accent: '#f50537', num: 27 },
-  { id: 'cadillac', name: 'Cadillac', primary: '#111214', secondary: '#e9e9e9', accent: '#b9bdc4', num: 11 },
+  { id: 'rb', model: 'assets/cars/rb.glb', flip: true, name: 'Racing Bulls', primary: '#f2f4f8', secondary: '#1b3fd1', accent: '#e2062c', num: 30 },
+  { id: 'haas', model: 'assets/cars/haas.glb', name: 'Haas', primary: '#f5f5f5', secondary: '#101010', accent: '#e6002b', num: 87 },
+  { id: 'audi', model: 'assets/cars/audi.glb', name: 'Audi', primary: '#b9bec2', secondary: '#151515', accent: '#f50537', num: 27 },
+  { id: 'cadillac', model: 'assets/cars/cadillac.glb', name: 'Cadillac', primary: '#111214', secondary: '#e9e9e9', accent: '#b9bdc4', num: 11 },
 ];
 for (const t of TEAMS) t.chip = lum(t.primary) < 0.06 ? t.secondary : t.primary;
 
