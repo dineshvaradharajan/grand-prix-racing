@@ -685,7 +685,17 @@ function frame(now) {
 }
 
 loadTrack(0); buildWorld();
-loadTeamModels().then(() => { show('loading', false); redrawMenu(); toMenu(); });
+show('loading', false); redrawMenu(); toMenu();
+// Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
+loadTeamModels((team, done, total) => {
+  for (const c of cars) if (c.team === team && team.glb) {
+    scene.remove(c.mesh);
+    const built = buildCar(team);
+    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels;
+    scene.add(c.mesh); place(c, 0);
+  }
+  const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
+}, TEAMS[opts.team]);
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests

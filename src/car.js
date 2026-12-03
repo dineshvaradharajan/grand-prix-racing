@@ -123,13 +123,20 @@ function label(text, color, w = 256, h = 128, font = 'italic 800 84px "Arial Nar
 }
 
 const CAR_LEN = 5.6;
-export async function loadTeamModels() {
-  const todo = TEAMS.filter(t => t.model);
+// Loads the team models in the background, two at a time, starting with `first`.
+// onLoaded(team, done, total) fires as each one finishes, so the game never waits on them.
+export async function loadTeamModels(onLoaded = () => {}, first = null) {
+  const todo = TEAMS.filter(t => t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
   if (!todo.length) return;
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./node_modules/three/examples/jsm/libs/draco/gltf/'));
-  await Promise.all(todo.map(async t => {
-    try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); } catch (e) { console.warn('Could not load', t.model, e); }
-  }));
+  const total = todo.length; let done = 0;
+  const worker = async () => {
+    for (let t; (t = todo.shift());) {
+      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); } catch (e) { console.warn('Could not load', t.model, e); }
+      onLoaded(t, ++done, total);
+    }
+  };
+  await Promise.all([worker(), worker()]);
 }
 // Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN long.
 function normalise(obj, cfg) {
