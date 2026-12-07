@@ -8,11 +8,20 @@
 then open http://127.0.0.1:8123
 
 ## Controls
-W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · C camera · R reset to track · P pause · M mute
+W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel) · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format
 Grand Prix weekend = Practice (3:00) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
 Leaving the track in practice/qualifying deletes that lap. "Quick race" skips straight to the race.
+"Championship" runs a full weekend at every circuit in turn and carries the points between rounds.
+
+## Race features
+- Weather: Dry, Wet, or Changeable (rain comes and goes; the track takes time to soak and to dry).
+- Tyres: Soft / Medium / Hard / Wet. Softs are quicker and wear faster; slicks lose a lot of grip in the wet. Worn tyres fall off a cliff past ~85%.
+- Pit stops: press Q to request a stop and pick the tyre, and the car is taken into the pits next time it passes pit entry. Pit lane limit is 80 km/h. AI cars pit for wear and weather.
+- Safety car: may come out at random or after a heavy crash. No overtaking it (5 s penalty).
+- Track limits in races: three warnings, then 5 s for each further offence. Running into the back of a car also costs 5 s. Penalties are added to your finishing time.
+- Assists (menu): braking, steering, ABS, traction control, racing line (green = flat out, yellow = slow corner, red = brake).
 
 ## Using downloaded car models
 Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that team in `src/car.js`.
