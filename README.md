@@ -29,6 +29,8 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
 - `src/main.js` – track, physics, AI, HUD, race flow
+- `src/scenery.js` – trackside scenery: gravel traps, barriers and tyre walls, catch fences, brake boards, pit building, grandstands, bridge, trees, horizon
+- `src/fx.js` – sky with sun and clouds, post-processing (bloom, grade, speed blur), particles (spray, tyre smoke, dust, sparks)
 
 ## Car model credits
 - Ferrari: "2026 Ferrari SF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-ferrari-sf-26-e5ca6cecdc42449283f4bed27360f2a7
