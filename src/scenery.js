@@ -30,7 +30,10 @@ export function buildScenery(T) {
   const v = new Float32Array(N);
   for (let i = 0; i < N; i++) v[i] = Math.min(T.VMAX, Math.sqrt(24 / Math.max(Math.abs(KAP[i]), 1e-5)));
   for (let r = 2 * N; r >= 0; r--) { const i = r % N, n = (i + 1) % N; v[i] = Math.min(v[i], Math.sqrt(v[n] * v[n] + 2 * 28 * DS)); }
-  const inPit = i => { const r = i > N / 2 ? i - N : i; return r > PIT.auto - 10 && r < PIT.end + 10; };
+  const inPit = i => { const r = i > N / 2 ? i - N : i; return r > PIT.auto - 25 && r < PIT.end + 10; };
+  // the garages open straight onto the pit lane: no barrier or fence on the pit side in front of them
+  const atGarages = i => { const r = i > N / 2 ? i - N : i; return r >= PIT.in - 1 && r < PIT.out + 1; };
+  const wallKeep = s => s === PIT.side ? i => !atGarages(i) : undefined;
 
   // ── gravel traps on the outside of corners, between the run-off and the barrier
   const gravelTex = canvasTex(256, 256, (g, w, h) => {
@@ -63,8 +66,8 @@ export function buildScenery(T) {
   });
   const tyreMat = new THREE.MeshStandardMaterial({ map: tyreTex, roughness: 0.95 });
   for (const s of [1, -1]) {
-    const w = add(ribbon(s * B, s * B, 0, 1.1, 14), wallMat, true); w.castShadow = true;
-    add(ribbon(s * B, s * (B + 0.5), 1.1, 1.1, 14), new THREE.MeshStandardMaterial({ color: 0xbfc3c8, roughness: 0.9 }));
+    const w = add(ribbon(s * B, s * B, 0, 1.1, 14, wallKeep(s)), wallMat, true); w.castShadow = true;
+    add(ribbon(s * B, s * (B + 0.5), 1.1, 1.1, 14, wallKeep(s)), new THREE.MeshStandardMaterial({ color: 0xbfc3c8, roughness: 0.9 }));
     const tw = add(ribbon(s * (B - 0.45), s * (B - 0.45), 0, 1.0, 3.2, outside(s)), tyreMat, true); tw.castShadow = true;
     add(ribbon(Math.min(s * (B - 0.45), s * B), Math.max(s * (B - 0.45), s * B), 1.0, 1.0, 3, outside(s)), new THREE.MeshStandardMaterial({ color: 0x1b1c20 }));
   }
@@ -77,9 +80,10 @@ export function buildScenery(T) {
   const fenceMat = new THREE.MeshBasicMaterial({ map: meshTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, opacity: 0.8, fog: true });
   const postGeo = [], railGeo = [];
   for (const s of [1, -1]) {
-    const f = add(ribbon(s * (B + 0.25), s * (B + 0.25), 1.1, 4.2, 1.2), fenceMat);
+    const f = add(ribbon(s * (B + 0.25), s * (B + 0.25), 1.1, 4.2, 1.2, wallKeep(s)), fenceMat);
     f.material.map.repeat.set(2.6, 1);
     for (let i = 0; i < N; i += 2) {
+      if (s === PIT.side && atGarages(i)) continue;
       const p = at(i, s * (B + 0.3), 2.65), g = new THREE.CylinderGeometry(0.06, 0.06, 3.1, 5);
       g.translate(p.x, p.y, p.z); postGeo.push(g);
     }

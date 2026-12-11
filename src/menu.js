@@ -1,0 +1,202 @@
+// Menu flow: a main menu, then one screen per setup step (team → circuit → race → assists), plus a separate options screen.
+const $ = id => document.getElementById(id);
+
+const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP'];
+const STEPS = [
+  { id: 'scrTeam', crumb: 'TEAM', title: 'TEAM & DRIVER' },
+  { id: 'scrTrack', crumb: 'CIRCUIT', title: 'SELECT CIRCUIT' },
+  { id: 'scrRace', crumb: 'RACE', title: 'RACE SETTINGS' },
+  { id: 'scrAssist', crumb: 'ASSISTS', title: 'DRIVING ASSISTS' },
+];
+const TRACK_NOTES = [
+  'Fast, flowing parkland lap with long straights.',
+  'Tight, twisting hill circuit. Brakes and patience.',
+  'Sunset street circuit around the docks.',
+  'Wide desert track with big braking zones.',
+];
+const DIFF_NOTES = ['Rivals give you room to learn.', 'A fair fight for most drivers.', 'Rivals push to the limit every lap.'];
+const WX_NOTES = ['Dry all race.', 'Rain may arrive and clear during the race.', 'Wet from the start: wet tyres advised.'];
+const TYRE_NOTES = ['Quickest, but wears fastest.', 'Balanced pace and life.', 'Slowest, lasts longest.', 'For a wet track only.'];
+const ASSIST_NOTES = {
+  brake: 'Brakes for you before corners.',
+  steer: 'Nudges the car towards the racing line.',
+  abs: 'Stops the wheels locking under heavy braking.',
+  tc: 'Stops wheelspin when you accelerate.',
+  line: 'Shows the ideal line, coloured by speed.',
+};
+const PRESETS = [
+  ['Rookie', { brake: true, steer: true, abs: true, tc: true, line: true }],
+  ['Amateur', { brake: false, steer: false, abs: true, tc: true, line: true }],
+  ['Pro', { brake: false, steer: false, abs: false, tc: false, line: false }],
+];
+
+export function initMenu(api) {
+  const { opts, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, CAMS, DRIVERS } = api;
+  let step = -1;            // -1 main menu, 0..3 setup steps, 'opt' options
+
+  // ── helpers ──
+  function seg(el, items, get, set) {
+    $(el).innerHTML = '';
+    items.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.innerHTML = it;
+      if (get() === i) b.classList.add('on');
+      b.onclick = () => { set(i); api.saveOpts(); render(); };
+      $(el).appendChild(b);
+    });
+  }
+  function drawTrack(cv, info, on) {
+    const g = cv.getContext('2d'), W = cv.width = 240, H = cv.height = 180;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [x, z] of info.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const k = Math.min((W - 30) / (x1 - x0), (H - 30) / (z1 - z0)), ox = (W - (x1 - x0) * k) / 2 - x0 * k, oz = (H - (z1 - z0) * k) / 2 - z0 * k;
+    g.beginPath(); info.pts.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](x * k + ox, z * k + oz)); g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = on ? '#e10600' : 'rgba(255,255,255,.35)'; g.stroke();
+    g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+    const [sx, sz] = info.pts[0]; g.fillStyle = '#fff'; g.fillRect(sx * k + ox - 2, sz * k + oz - 8, 4, 16);
+  }
+  const lapsFor = i => opts.mode === 0 ? `${LAPS[i]} laps + sprint` : `${LAPS[i]} laps`;
+
+  // ── screens ──
+  function renderTeam() {
+    const t = TEAMS[opts.team];
+    $('teamName').textContent = t.name;
+    $('teamNum').textContent = t.num ?? '';
+    $('teamStripe').style.background = `linear-gradient(90deg, ${t.primary} 0 60%, ${t.secondary} 60% 82%, ${t.accent} 82%)`;
+    const dots = $('teamDots'); dots.innerHTML = '';
+    TEAMS.forEach((tm, i) => {
+      const b = document.createElement('button'); b.title = tm.name;
+      b.style.background = `linear-gradient(135deg, ${tm.primary} 0 58%, ${tm.secondary} 58% 80%, ${tm.accent} 80%)`;
+      if (i === opts.team) b.classList.add('on');
+      b.onclick = () => pickTeam(i);
+      dots.appendChild(b);
+    });
+    document.documentElement.style.setProperty('--acc', t.primary);
+    // the two drivers of the team: pick who drives your car
+    const dp = $('driverPick'); dp.innerHTML = '';
+    DRIVERS[t.id].forEach((d, i) => {
+      const b = document.createElement('button');
+      b.className = 'driver' + ((opts.driver | 0) === i ? ' on' : '');
+      b.innerHTML = `<span class="helmet" style="background:linear-gradient(160deg, ${d.helmet[0]} 0 48%, ${d.helmet[1]} 48% 66%, ${d.helmet[0]} 66%)"><i style="background:${d.helmet[2]}"></i></span>`
+        + `<span class="dTxt"><small>${d.code} · ${d.nat}</small><b>${d.first} <strong>${d.last.toUpperCase()}</strong></b></span>`;
+      b.onclick = () => { opts.driver = i; api.saveOpts(); api.buildGrid(); render(); };
+      dp.appendChild(b);
+    });
+  }
+  function pickTeam(i) { opts.team = (i + TEAMS.length) % TEAMS.length; api.saveOpts(); api.buildGrid(); render(); }
+
+  function renderTrack() {
+    const el = $('trackCards'); el.innerHTML = '';
+    TRACKS.forEach((t, i) => {
+      const b = document.createElement('button'), info = TRACK_INFO[i];
+      b.className = 'card' + (i === opts.track ? ' on' : '');
+      b.innerHTML = `<canvas></canvas><b>${t.name}</b><div class="meta"><span>${(info.len / 1000).toFixed(2)} km</span><span></span></div><p>${TRACK_NOTES[i] || ''}</p>`;
+      b.querySelector('.meta span:last-child').textContent = opts.mode === 2 ? `Round ${((i - opts.track + TRACKS.length) % TRACKS.length) + 1}` : `${lapsFor(LAPS.indexOf(opts.laps))}`;
+      drawTrack(b.querySelector('canvas'), info, i === opts.track);
+      b.onclick = () => { if (opts.track !== i) { opts.track = i; api.setTrack(i); api.buildGrid(); api.saveOpts(); } render(); };
+      b.ondblclick = () => go(1);
+      el.appendChild(b);
+    });
+  }
+
+  function renderRace() {
+    seg('lapChoices', LAPS.map(String), () => LAPS.indexOf(opts.laps), i => { opts.laps = LAPS[i]; });
+    const km = TRACK_INFO[opts.track].len * opts.laps / 1000;
+    $('lapNote').textContent = `${km.toFixed(1)} km · about ${Math.round(km / 3.3)} min` + (opts.mode === 0 ? ` · sprint ${Math.max(1, Math.round(opts.laps / 3))} lap${Math.round(opts.laps / 3) > 1 ? 's' : ''}` : '');
+    seg('diffChoices', DIFFS.map(d => d.n), () => opts.diff, i => { opts.diff = i; });
+    $('diffNote').textContent = DIFF_NOTES[opts.diff];
+    seg('weatherChoices', WEATHERS, () => opts.weather, i => {
+      opts.weather = i; api.setWeather();
+      if (i === 2 && opts.tyre !== 3) opts.tyre = 3; else if (i === 0 && opts.tyre === 3) opts.tyre = 1;
+    });
+    $('wxNote').textContent = WX_NOTES[opts.weather];
+    seg('tyreChoices', COMPS.map(c => `<i style="border-color:${c.col}"></i>${c.n}`), () => opts.tyre, i => { opts.tyre = i; });
+    $('tyreNote').textContent = TYRE_NOTES[opts.tyre];
+  }
+
+  function renderAssist() {
+    const cur = PRESETS.findIndex(([, a]) => ASSISTS.every(([k]) => a[k] === opts.assist[k]));
+    seg('presetChoices', PRESETS.map(p => p[0]), () => cur, i => { Object.assign(opts.assist, PRESETS[i][1]); });
+    const el = $('assistCards'); el.innerHTML = '';
+    for (const [k, label] of ASSISTS) {
+      const b = document.createElement('button');
+      b.className = 'card toggle' + (opts.assist[k] ? ' on' : '');
+      b.innerHTML = `<span class="sw"></span><b>${label}</b><p>${ASSIST_NOTES[k] || ''}</p>`;
+      b.onclick = () => { opts.assist[k] = !opts.assist[k]; api.saveOpts(); render(); };
+      el.appendChild(b);
+    }
+  }
+
+  function renderOptions() {
+    const set = f => i => { f(i); api.applyOptions(); };
+    seg('gfxChoices', ['Low', 'Medium', 'High'], () => opts.gfx, set(i => { opts.gfx = i; }));
+    seg('sndChoices', ['Off', 'On'], () => opts.sound, set(i => { opts.sound = i; }));
+    seg('camChoices', CAMS.map(c => c[0] + c.slice(1).toLowerCase()), () => opts.cam, set(i => { opts.cam = i; }));
+    seg('radioChoices', ['Off', 'Text', 'Voice'], () => opts.radio, set(i => { opts.radio = i; }));
+    seg('unitChoices', ['km/h', 'mph'], () => opts.units, set(i => { opts.units = i; }));
+    seg('touchChoices', ['Auto', 'On', 'Off'], () => opts.touch, set(i => { opts.touch = i; }));
+  }
+
+  function renderSummary() {
+    const t = TEAMS[opts.team], d = DRIVERS[t.id][opts.driver | 0], bits = [`${d.first[0]}. ${d.last} · ${t.name}`, TRACKS[opts.track].name];
+    if (step >= 2) bits.push(`${opts.laps} laps`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
+    $('summary').innerHTML = bits.map(b => `<span>${b}</span>`).join('');
+  }
+
+  function render() {
+    const setup = typeof step === 'number' && step >= 0;
+    $('scrMain').classList.toggle('hidden', step !== -1);
+    $('scrOptions').classList.toggle('hidden', step !== 'opt');
+    STEPS.forEach((s, i) => $(s.id).classList.toggle('hidden', step !== i));
+    $('mHead').classList.toggle('hidden', step === -1);
+    $('mFoot').classList.toggle('hidden', step === -1);
+    $('menu').classList.toggle('dim', step !== -1 && step !== 0);
+    api.setDim(step !== -1 && step !== 0);
+    if (step === 'opt') {
+      $('mMode').textContent = 'SETTINGS'; $('mStep').textContent = 'OPTIONS';
+      $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; $('nextBtn').textContent = 'DONE';
+      renderOptions(); return;
+    }
+    if (!setup) return;
+    $('mMode').textContent = MODES[opts.mode];
+    $('mStep').textContent = STEPS[step].title;
+    $('crumbs').innerHTML = STEPS.map((s, i) => `<li data-i="${i}" class="${i === step ? 'on' : i < step ? 'done' : ''}">${i + 1} ${s.crumb}</li>`).join('');
+    $('crumbs').querySelectorAll('li').forEach(li => { li.onclick = () => { const i = +li.dataset.i; if (i <= step) { step = i; render(); } }; });
+    $('nextBtn').textContent = step === STEPS.length - 1 ? (opts.mode === 0 ? 'START WEEKEND' : opts.mode === 2 ? 'START SEASON' : 'START RACE') : 'NEXT ›';
+    [renderTeam, renderTrack, renderRace, renderAssist][step]();
+    renderSummary();
+  }
+
+  function go(d) {
+    if (step === 'opt') { step = -1; render(); return; }
+    const n = step + d;
+    if (n < 0) step = -1;
+    else if (n >= STEPS.length) { api.start(); return; }
+    else step = n;
+    render();
+  }
+
+  // ── wiring ──
+  document.querySelectorAll('#scrMain .tile[data-mode]').forEach(b => {
+    b.onclick = () => { opts.mode = +b.dataset.mode; step = 0; render(); };
+  });
+  $('optBtn').onclick = () => { step = 'opt'; render(); };
+  $('backBtn').onclick = () => go(-1);
+  $('nextBtn').onclick = () => go(1);
+  $('teamPrev').onclick = () => pickTeam(opts.team - 1);
+  $('teamNext').onclick = () => pickTeam(opts.team + 1);
+  addEventListener('keydown', e => {
+    if ($('menu').classList.contains('hidden')) return;
+    if (e.code === 'Escape' || e.code === 'Backspace') { if (step !== -1) { e.preventDefault(); go(-1); } }
+    else if (e.code === 'Enter' && step !== -1) { e.preventDefault(); go(1); }
+    else if (step === 0 && (e.code === 'ArrowLeft' || e.code === 'KeyA')) pickTeam(opts.team - 1);
+    else if (step === 0 && (e.code === 'ArrowRight' || e.code === 'KeyD')) pickTeam(opts.team + 1);
+  });
+
+  return {
+    open() {
+      // a track saved from an earlier visit may differ from the one built at load
+      step = -1; render();
+    },
+  };
+}

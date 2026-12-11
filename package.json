@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "description": "Grand Prix Racing — 3D open-wheel racing game (three.js)",
-  "scripts": { "start": "python3 -m http.server 8123 --bind 127.0.0.1" },
+  "scripts": { "start": "python3 tools/serve.py 8123" },
   "dependencies": { "three": "0.170.0" }
 }

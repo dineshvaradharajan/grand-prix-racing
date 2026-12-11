@@ -1,14 +1,20 @@
 # Grand Prix Racing
 
-3D grand prix racing game: 11 cars (one per 2026 team), four circuits, start lights, AI rivals, lap timing.
+3D grand prix racing game: 22 cars (two per 2026 team), four circuits, start lights, AI rivals, lap timing.
 
 ## Run
     cd ~/grand-prix-racing
     npm start
 then open http://127.0.0.1:8123
 
+## Menus
+Main menu → pick a mode (Quick race, Grand Prix weekend, Championship) → one screen per step: Team → Circuit → Race settings → Assists.
+Enter / Next moves on, Esc / Back goes back; ← → change team. Options (graphics, sound, default camera, speed units, touch controls) are a separate screen from the main menu.
+Choices are remembered between visits.
+
 ## Controls
-W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel) · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
+On phones and tablets on-screen steering, pedals, boost, pit, camera and pause buttons appear (Options → Touch controls: Auto / On / Off).
+W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format
 Grand Prix weekend = Practice (3:00) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
@@ -18,7 +24,12 @@ Leaving the track in practice/qualifying deletes that lap. "Quick race" skips st
 ## Race features
 - Weather: Dry, Wet, or Changeable (rain comes and goes; the track takes time to soak and to dry).
 - Tyres: Soft / Medium / Hard / Wet. Softs are quicker and wear faster; slicks lose a lot of grip in the wet. Worn tyres fall off a cliff past ~85%.
-- Pit stops: press Q to request a stop and pick the tyre, and the car is taken into the pits next time it passes pit entry. Pit lane limit is 80 km/h. AI cars pit for wear and weather.
+- Drivers: the full 2026 grid of 22 cars, two per team. You drive one and your teammate races as an AI car; teammates share a pit box (the second car waits behind if the box is busy). Points and the championship are per driver, with a constructors' table. Pick yours on the team screen; the other teams race with their lead driver. Names show in the standings, results and on the podium.
+- Team radio: your race engineer talks to you during the session: start report, position changes, gaps every other lap, tyre wear, rain, damage, penalties, track limits, safety car, pit stops, last lap and the result. Options → Team radio: Off, Text, or Voice (the browser's speech voice).
+- Damage: hitting the barriers or other cars damages the front wing, rear wing or floor (bars on the tyre diagram, and smoke or sparks when it's bad). Damage costs grip. Big wing damage brings a box call; a new nose or rear wing is fitted at the stop (adds a few seconds). The floor can't be fixed. AI cars pick up damage too and pit for repairs.
+- Podium: after the race the top three drivers celebrate on the podium beside the start straight, with trophies, champagne, confetti and fireworks. Their cars are parked in front and the rest go back to the garages. Enter or RESULTS continues. Fireworks also go off over the finish line when you finish in the top three.
+- Cameras: Chase, Far chase, Cockpit, T-cam, TV, Nose and Helicopter. Press C to step through them (a list shows which one is on), the pause menu picks one directly, and holding B looks behind.
+- Pit stops: drive into the pit lane yourself. When your tyres are worn (or you've asked for a stop) a blue PIT ENTRY sign counts down the distance and shows which side to keep to; the entry is marked with chevrons, a dashed line and PIT IN on the tarmac. Once you're in, the pit limiter takes over (80 km/h), the car stops in your team's box (every team has its own garage with its colours, name and number, and yours has a yellow YOUR BOX marker and the crew waiting outside), and you pick the tyre (1–4, click/tap, or Q for the suggested one; it picks the suggestion after 6 s). The crew change the tyres and release you at the pit exit. Q on track still requests a stop in advance, and the car is then steered in automatically. AI cars pit for wear and weather.
 - Safety car: may come out at random or after a heavy crash. No overtaking it (5 s penalty).
 - Track limits in races: three warnings, then 5 s for each further offence. Running into the back of a car also costs 5 s. Penalties are added to your finishing time.
 - Assists (menu): braking, steering, ABS, traction control, racing line (green = flat out, yellow = slow corner, red = brake).
@@ -28,15 +39,17 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
-- `src/main.js` – track, physics, AI, HUD, race flow
+- `src/main.js` – track, physics, AI, HUD, touch controls, race flow
+- `src/menu.js` – the menu screens (main menu, setup steps, options)
 - `src/scenery.js` – trackside scenery: gravel traps, barriers and tyre walls, catch fences, brake boards, pit building, grandstands, bridge, trees, horizon
 - `src/fx.js` – sky with sun and clouds, post-processing (bloom, grade, speed blur), particles (spray, tyre smoke, dust, sparks)
 
 ## Car model credits
+- Safety car: "2019 Mercedes-Benz AMG GTR Safety Car" by OUTPISTON (https://sketchfab.com/outpiston) — CC BY-NC-SA 4.0 (non-commercial) — https://sketchfab.com/3d-models/2019-mercedes-benz-amg-gtr-safety-car-5bfaf6b31d084dde80dae723b52998bc
 - Ferrari: "2026 Ferrari SF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-ferrari-sf-26-e5ca6cecdc42449283f4bed27360f2a7
 - Mercedes: "2026 Mercedes W17" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-mercedes-w17-b806f1e70aa343219e7158169549b97b
 - Red Bull: "2026 Red Bull Racing RB22" by VTX (https://sketchfab.com/VTX_car) — CC BY-NC-SA 4.0 (non-commercial) — https://sketchfab.com/3d-models/2026-red-bull-racing-rb22-acc6b24fdc834129b4093a67f584132f
-- McLaren: "F1 2025 McLaren MCL39" by shunqi (https://sketchfab.com/shunqi) — CC BY 4.0 — https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34
+- McLaren: "2025 McLaren MCL39" by Abu Saif (https://sketchfab.com/abuhossain844) — CC BY 4.0 — https://sketchfab.com/3d-models/2025-mclaren-mcl39-710fc591067848d0b3068ae3fb160ede
 - Aston Martin: "Aston Martin F1 AMR23 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/aston-martin-f1-amr23-2023-f6ba825a43b146a9b669934a4e1fd529
 - Alpine: "Alpine A523 2023" by Redgrund (https://sketchfab.com/redgrund) — CC BY 4.0 — https://sketchfab.com/3d-models/alpine-a523-2023-e97c2bb620d8461c92a03d007d63188c
 - Williams: "2025 Williams f1 car" by bachlamanh406 (https://sketchfab.com/bachlamanh406) — CC BY 4.0 — https://sketchfab.com/3d-models/2025-williams-f1-car-36c9e213064741e681b414e40ac3078b

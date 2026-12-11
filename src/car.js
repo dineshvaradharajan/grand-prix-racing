@@ -125,8 +125,8 @@ function label(text, color, w = 256, h = 128, font = 'italic 800 84px "Arial Nar
 const CAR_LEN = 5.6;
 // Loads the team models in the background, two at a time, starting with `first`.
 // onLoaded(team, done, total) fires as each one finishes, so the game never waits on them.
-export async function loadTeamModels(onLoaded = () => {}, first = null) {
-  const todo = TEAMS.filter(t => t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
+export async function loadTeamModels(onLoaded = () => {}, first = null, extra = []) {
+  const todo = [...TEAMS, ...extra].filter(t => t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
   if (!todo.length) return;
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./node_modules/three/examples/jsm/libs/draco/gltf/'));
   const total = todo.length; let done = 0;
@@ -138,7 +138,7 @@ export async function loadTeamModels(onLoaded = () => {}, first = null) {
   };
   await Promise.all([worker(), worker()]);
 }
-// Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN long.
+// Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN (or cfg.len) long.
 function normalise(obj, cfg) {
   const pivot = new THREE.Group(); pivot.add(obj);
   const box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3();
@@ -146,7 +146,7 @@ function normalise(obj, cfg) {
   if (size.x > size.z) obj.rotation.y += Math.PI / 2;
   if (cfg.flip) obj.rotation.y += Math.PI;
   pivot.updateMatrixWorld(true); box.setFromObject(pivot).getSize(size);
-  obj.scale.multiplyScalar(CAR_LEN / size.z);
+  obj.scale.multiplyScalar((cfg.len || CAR_LEN) / size.z);
   pivot.updateMatrixWorld(true); box.setFromObject(pivot).getCenter(c);
   obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box.min.y;
   pivot.traverse(n => { if (n.isMesh) n.castShadow = true; });

@@ -190,6 +190,8 @@ export function makeParticles(scene) {
   }
   return {
     forCar,
+    // raw emitters for one-off effects (confetti, champagne, fireworks, debris): glow = additive
+    emit(glowing, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag, grav) { emit(glowing ? glow : soft, x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag, grav); },
     clear() { soft.n = glow.n = 0; },
     update(dt, camera, renderer) {
       const h = renderer.getDrawingBufferSize(new THREE.Vector2()).y;

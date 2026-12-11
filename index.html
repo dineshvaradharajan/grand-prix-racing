@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css">
+<link rel="stylesheet" href="./src/style.css?v=9">
+<script>
+  // If the game fails to start, show why on the loading screen instead of hanging on "Loading…".
+  const showErr = m => { const t = document.getElementById('loadText'); if (t && !document.getElementById('loading').classList.contains('hidden')) t.textContent = 'Could not start: ' + m; };
+  addEventListener('error', e => showErr(e.message || (e.target && e.target.src) || 'script error'), true);
+  addEventListener('unhandledrejection', e => showErr(e.reason && e.reason.message || String(e.reason)));
+</script>
 <script type="importmap">
 { "imports": {
     "three": "./node_modules/three/build/three.module.js",
@@ -22,58 +28,139 @@
 </div>
 
 <div id="menu" class="screen hidden">
-  <div class="brand"><span>GRAND PRIX</span> RACING</div>
-  <div class="panel">
-    <div class="row"><label>Team</label><div id="teamChoices" class="choices"></div></div>
-    <div id="teamName"></div>
-    <div class="row"><label>Track</label><div id="trackChoices" class="choices"></div><span id="trackInfo"></span></div>
-    <div class="row"><label>Format</label><div id="modeChoices" class="choices"></div></div>
-    <div class="row"><label>Laps</label><div id="lapChoices" class="choices"></div></div>
-    <div class="row"><label>Rivals</label><div id="diffChoices" class="choices"></div></div>
-    <div class="row"><label>Weather</label><div id="weatherChoices" class="choices"></div></div>
-    <div class="row"><label>Start tyre</label><div id="tyreChoices" class="choices"></div></div>
-    <div class="row"><label>Assists</label><div id="assistChoices" class="choices"></div></div>
-    <button id="startBtn" class="go">START RACE</button>
-    <div class="keys">
-      <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> overtake boost<br>
-      <b>Q</b> pit request (cycles tyre) · <b>C</b> camera · <b>R</b> reset to track · <b>P</b> pause · <b>M</b> mute
+  <!-- main menu -->
+  <section id="scrMain" class="mscr">
+    <div class="brand"><span>GRAND PRIX</span> RACING</div>
+    <div class="tiles">
+      <button class="tile" data-mode="1"><b>QUICK RACE</b><small>Straight to the grid · one race</small></button>
+      <button class="tile" data-mode="0"><b>GRAND PRIX WEEKEND</b><small>Practice · Qualifying · Sprint · Race</small></button>
+      <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>Every circuit · points carry over</small></button>
+      <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
-  </div>
+  </section>
+
+  <!-- setup steps share a header and footer -->
+  <header id="mHead" class="hidden">
+    <div class="mtitle"><span id="mMode">QUICK RACE</span><b id="mStep">SELECT TEAM</b></div>
+    <ol id="crumbs"></ol>
+  </header>
+
+  <section id="scrTeam" class="mscr hidden">
+    <div class="teamPick">
+      <button class="arrow" id="teamPrev" aria-label="Previous team">‹</button>
+      <div class="teamCard"><div id="teamNum"></div><div id="teamName"></div><div id="teamStripe"></div></div>
+      <button class="arrow" id="teamNext" aria-label="Next team">›</button>
+    </div>
+    <div id="teamDots"></div>
+    <div id="driverPick"></div>
+  </section>
+
+  <section id="scrTrack" class="mscr hidden"><div id="trackCards" class="cards"></div></section>
+
+  <section id="scrRace" class="mscr hidden"><div class="setGrid">
+    <div class="setBox"><h4>RACE LENGTH</h4><div id="lapChoices" class="seg"></div><p id="lapNote"></p></div>
+    <div class="setBox"><h4>RIVALS</h4><div id="diffChoices" class="seg"></div><p id="diffNote"></p></div>
+    <div class="setBox"><h4>WEATHER</h4><div id="weatherChoices" class="seg"></div><p id="wxNote"></p></div>
+    <div class="setBox"><h4>STARTING TYRE</h4><div id="tyreChoices" class="seg tyres"></div><p id="tyreNote"></p></div>
+  </div></section>
+
+  <section id="scrAssist" class="mscr hidden">
+    <div class="presets"><span>PRESET</span><div id="presetChoices" class="seg"></div></div>
+    <div id="assistCards" class="cards toggles"></div>
+  </section>
+
+  <section id="scrOptions" class="mscr hidden"><div class="setGrid">
+    <div class="setBox"><h4>GRAPHICS</h4><div id="gfxChoices" class="seg"></div><p>Lower settings run smoother on laptops and phones.</p></div>
+    <div class="setBox"><h4>SOUND</h4><div id="sndChoices" class="seg"></div><p>M mutes during a race.</p></div>
+    <div class="setBox"><h4>DEFAULT CAMERA</h4><div id="camChoices" class="seg"></div><p>Press C to change camera while driving, B looks behind.</p></div>
+    <div class="setBox"><h4>TEAM RADIO</h4><div id="radioChoices" class="seg"></div><p>Messages from your race engineer. Voice uses your browser's speech.</p></div>
+    <div class="setBox"><h4>SPEED UNITS</h4><div id="unitChoices" class="seg"></div><p></p></div>
+    <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
+    <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
+      <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
+      <b>Q</b> pit request (cycles tyre) · <b>C</b> change camera · <b>B</b> look back · <b>R</b> reset to track · <b>P / Esc</b> pause · <b>M</b> mute
+    </div></div>
+  </div></section>
+
+  <footer id="mFoot" class="hidden">
+    <button id="backBtn" class="ghost">‹ BACK</button>
+    <div id="summary"></div>
+    <button id="nextBtn" class="go">NEXT ›</button>
+  </footer>
 </div>
 
 <div id="hud" class="hidden">
-  <div id="tower"></div>
-  <div id="sess"></div>
-  <div id="flagBar" class="hidden"></div>
-  <div id="topRight">
-    <div class="stat"><small id="lapLabel">LAP</small><span id="lap">1/3</span></div>
-    <div class="stat"><small>POS</small><span id="pos">–</span></div>
-    <div class="times">
-      <div><small>TIME</small> <span id="tNow">0:00.000</span></div>
-      <div><small>LAST</small> <span id="tLast">–</span></div>
-      <div><small>BEST</small> <span id="tBest">–</span></div>
-    </div>
+  <!-- top left: position, lap, nearby standings -->
+  <div id="hudTL">
+    <div id="posBox"><small>POS</small><b id="pos">–</b><em id="posOf">/11</em></div>
+    <div id="lapBox"><small id="lapLabel">LAP</small><b id="lap">1/3</b></div>
   </div>
-  <canvas id="minimap" width="220" height="170"></canvas>
-  <div id="dash">
-    <div id="gear">N</div>
-    <div id="speedWrap"><span id="speed">0</span><small>KM/H</small></div>
-    <div id="revs"><i></i></div>
+  <div id="tower"></div>
+  <!-- top centre: session, gaps, flags -->
+  <div id="hudTC">
+    <div id="sess"></div>
+    <div id="gaps"><span id="gapA"></span><span id="gapB"></span></div>
+    <div id="flagBar" class="hidden"></div>
+  </div>
+  <!-- top right: track map -->
+  <div id="mapBox"><canvas id="minimap" width="220" height="170"></canvas></div>
+  <!-- bottom centre: cluster -->
+  <div id="cluster">
+    <div id="leds"></div>
+    <div id="clMain">
+      <div id="clLeft">
+        <div id="tyreCar"><i></i><i></i><i></i><i></i><s id="dmgFW"></s><s id="dmgRW"></s><b id="tyreC">M</b></div>
+        <div id="tyreTxt"><span id="tyreP">100%</span><small id="wxIcon">DRY</small></div>
+      </div>
+      <div id="clMid">
+        <div id="gear">N</div>
+        <div id="speedWrap"><span id="speed">0</span><small id="unit">KM/H</small></div>
+      </div>
+      <div id="clRight">
+        <div class="times">
+          <div><small>LAP</small><span id="tNow">0:00.000</span></div>
+          <div><small>LAST</small><span id="tLast">–</span></div>
+          <div><small>BEST</small><span id="tBest">–</span></div>
+        </div>
+      </div>
+    </div>
     <div id="ersWrap"><small>BOOST</small><div id="ers"><i></i></div></div>
-    <div id="tyreWrap"><b id="tyreC">M</b><div id="tyreW"><i></i></div><span id="tyreP">100%</span><small id="wxIcon">DRY</small></div>
     <div id="info"></div>
   </div>
+  <div id="pitHint" class="hidden"><b id="pitHintArrow">◀</b><div><small>PIT ENTRY</small><span id="pitHintTxt">KEEP LEFT</span></div><em id="pitHintDist">300 m</em></div>
+  <div id="pitPanel" class="hidden">
+    <div class="ppHead"><b>PIT STOP</b><span id="ppStatus">CHOOSE TYRES</span></div>
+    <div id="ppTyres"></div>
+    <div id="ppBar"><i></i></div>
+    <div class="ppFoot" id="ppFoot">1–4 or click · Q takes the suggested tyre</div>
+  </div>
+  <div id="camStrip" class="hidden"></div>
   <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="msg"></div>
+  <!-- touch controls -->
+  <div id="touch" class="hidden">
+    <div class="tbar"><button data-act="pause">II</button><button data-act="cam">CAM</button><button data-act="pit">PIT</button></div>
+    <div class="tleft"><button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button></div>
+    <div class="tright"><button data-key="ShiftLeft" class="tboost">BOOST</button><button data-key="ArrowDown" class="tbrake">BRAKE</button><button data-key="ArrowUp" class="tgas">GAS</button></div>
+  </div>
 </div>
 
 <div id="pause" class="screen hidden">
   <div class="brand small">PAUSED</div>
   <div class="panel narrow">
     <button id="resumeBtn" class="go">RESUME</button>
+    <div class="pauseCam"><small>CAMERA</small><div id="pauseCams" class="seg"></div></div>
     <button id="endBtn" class="ghost">END SESSION</button>
     <button id="quitBtn" class="ghost">QUIT TO MENU</button>
   </div>
+</div>
+
+<div id="radio" class="hidden"><div class="rHead"><i id="rChip"></i><b>TEAM RADIO</b><span id="rWho"></span><span class="rEq"><i></i><i></i><i></i><i></i><i></i></span></div><div id="rText"></div></div>
+
+<div id="podiumUI" class="hidden">
+  <div class="podTitle"><small id="podSub">RACE</small><b>PODIUM</b></div>
+  <div id="podList"></div>
+  <button id="podBtn" class="go">RESULTS ›</button>
 </div>
 
 <div id="results" class="screen hidden">
@@ -85,6 +172,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=11"></script>
 </body>
 </html>
