@@ -339,3 +339,67 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #podList strong { font-size: 17px; }
 #podiumUI .go { margin-left: auto; }
 #resTable small.tm { opacity: .55; letter-spacing: .04em; margin-left: 6px; }
+
+/* between-session slide and tyre choice */
+#brief { background: linear-gradient(100deg, rgba(11, 13, 18, .92) 0%, rgba(11, 13, 18, .72) 60%, rgba(11, 13, 18, .35) 100%); align-items: flex-start; padding-left: max(24px, 6vw); }
+.brCard { width: min(760px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.brCard.slide { animation: brIn .45s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes brIn { from { transform: translateX(60px); opacity: 0; } to { transform: none; opacity: 1; } }
+.brKicker { font-size: 13px; letter-spacing: .2em; font-weight: 700; opacity: .8; border-left: 4px solid var(--red); padding-left: 10px; }
+.brTitle { font-size: clamp(44px, 9vw, 104px); font-weight: 800; font-style: italic; line-height: .95; letter-spacing: .01em; }
+.brFormat { margin: 0; font-size: 18px; opacity: .85; }
+.brInfo { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.brInfo div { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--red); border-radius: 6px; padding: 12px 14px; }
+.brInfo small { display: block; margin-bottom: 4px; }
+.brInfo b { font-size: 26px; font-style: italic; font-weight: 800; display: block; line-height: 1.1; }
+.brInfo span { font-size: 13px; opacity: .7; }
+.brTyres { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.brTyres button { position: relative; text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 8px; padding: 14px 12px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.brTyres button:hover { border-color: rgba(255, 255, 255, .45); }
+.brTyres button.on { border-color: #fff; background: rgba(255, 255, 255, .12); }
+.brTyres .ring { width: 54px; height: 54px; border-radius: 50%; border: 9px solid; background: #15171c; display: grid; place-items: center; font-weight: 800; font-size: 18px; font-style: italic; }
+.brTyres b { font-size: 20px; font-style: italic; }
+.brTyres .bar { height: 5px; background: rgba(255, 255, 255, .12); border-radius: 3px; overflow: hidden; }
+.brTyres .bar i { display: block; height: 100%; background: #fff; }
+.brTyres p { margin: 2px 0 0; font-size: 12px; opacity: .7; line-height: 1.3; }
+.brTyres em { position: absolute; top: 10px; right: 10px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .12em; background: var(--red); padding: 3px 6px; border-radius: 3px; }
+.brBtns { display: flex; gap: 10px; margin-top: 6px; }
+.brBtns .go { flex: none; min-width: 220px; }
+@media (max-width: 700px), (max-height: 500px) {
+  .brInfo b { font-size: 20px; } .brFormat { font-size: 15px; } .brCard { gap: 10px; }
+  .brTitle { font-size: clamp(36px, 8vw, 64px); } .brTyres .ring { width: 40px; height: 40px; border-width: 7px; font-size: 14px; }
+  .brTyres p { display: none; } #brief { padding-left: 16px; }
+}
+@media (max-width: 700px) and (min-height: 501px) { .brTyres { grid-template-columns: repeat(2, 1fr); } }
+@media (max-height: 500px) {   /* landscape phone: one compact row so the buttons stay on screen */
+  #brief { padding-top: 12px; padding-bottom: 12px; }
+  .brTitle { font-size: 40px; } .brInfo div { padding: 8px 10px; } .brInfo b { font-size: 18px; }
+  .brTyres { gap: 8px; } .brTyres button { padding: 8px; gap: 4px; } .brTyres .ring { width: 30px; height: 30px; border-width: 5px; font-size: 12px; }
+  .brTyres b { font-size: 15px; } .brTyres em { top: 6px; right: 6px; font-size: 8px; padding: 2px 4px; } .brTyres small { font-size: 9px; }
+}
+
+/* opening titles */
+#intro { position: fixed; inset: 0; z-index: 90; pointer-events: auto; cursor: pointer; transition: opacity .5s; }
+#intro.gone { opacity: 0; pointer-events: none; }
+#intro .inBar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; }
+#intro .inBar.top { top: 0; } #intro .inBar.bot { bottom: 0; }
+#inFade { position: absolute; inset: 0; background: #000; opacity: 1; pointer-events: none; }
+#inCard { position: absolute; left: 6vw; bottom: 16vh; right: 6vw; opacity: 0; transform: translateX(-40px); transition: opacity .6s, transform .8s cubic-bezier(.2, .8, .2, 1); text-shadow: 0 2px 18px rgba(0, 0, 0, .6); }
+#inCard.on { opacity: 1; transform: none; }
+.inBrand { font-size: clamp(44px, 9vw, 120px); font-weight: 800; font-style: italic; line-height: 1; }
+.inBrand span { color: var(--red); }
+.inKick { font-size: clamp(12px, 1.6vw, 18px); letter-spacing: .3em; font-weight: 700; border-left: 4px solid var(--red); padding-left: 12px; margin-bottom: 10px; }
+.inBig { font-size: clamp(28px, 5vw, 64px); font-weight: 800; font-style: italic; line-height: 1.02; }
+.inBig.red { color: #fff; } .inBig.red::first-line { color: #fff; }
+#inLights { position: absolute; top: 18vh; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; padding: 14px 18px; background: #0b0b0d; border-radius: 10px; opacity: 0; transition: opacity .3s; }
+#inLights.on { opacity: 1; }
+#inLights i { width: clamp(26px, 4vw, 48px); aspect-ratio: 1; border-radius: 50%; background: #2a0505; box-shadow: inset 0 0 8px #000; }
+#inLights i.lit { background: radial-gradient(circle at 40% 35%, #ff6a5a, #e10600 55%, #7a0000); box-shadow: 0 0 22px #ff2010; }
+#inSkip { position: absolute; right: 4vw; bottom: calc(9vh + 14px); font-size: 12px; letter-spacing: .24em; font-weight: 700; opacity: .7; animation: inBlink 1.6s infinite; }
+@keyframes inBlink { 50% { opacity: .3; } }
+
+/* live pit stop timer */
+#pitTimer { position: absolute; top: 46%; right: 18px; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid #ffd400; border-radius: 6px; padding: 8px 22px; text-align: center; }
+#pitTimer small { display: block; }
+#pitTimer b { font-size: 44px; font-style: italic; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+#pitTimer.done { border-top-color: #22d36b; } #pitTimer.done b { color: #22d36b; }

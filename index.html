@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=10">
+<link rel="stylesheet" href="./src/style.css?v=14">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v20';
+  const BUILD = 'v21';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   window.boot = s => { try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
   boot('page opened');
@@ -102,6 +102,7 @@
     <div id="lapBox"><small id="lapLabel">LAP</small><b id="lap">1/3</b></div>
   </div>
   <div id="tower"></div>
+  <div id="pitTimer" class="hidden"><small>PIT STOP</small><b>0.0</b></div>
   <!-- top centre: session, gaps, flags -->
   <div id="hudTC">
     <div id="sess"></div>
@@ -169,6 +170,18 @@
   <button id="podBtn" class="go">RESULTS ›</button>
 </div>
 
+<!-- Between sessions: a slide about the next session, then the tyre choice. -->
+<div id="brief" class="screen hidden">
+  <div id="brCard" class="brCard">
+    <div id="brKicker" class="brKicker"></div>
+    <div id="brTitle" class="brTitle"></div>
+    <p id="brFormat" class="brFormat"></p>
+    <div id="brInfo" class="brInfo"></div>
+    <div id="brTyres" class="brTyres hidden"></div>
+    <div class="brBtns"><button id="brBack" class="ghost">MENU</button><button id="brNext" class="go">CHOOSE TYRES ›</button></div>
+  </div>
+</div>
+
 <div id="results" class="screen hidden">
   <div class="brand small" id="resTitle">RACE RESULT</div>
   <div class="panel">
@@ -178,6 +191,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=20"></script>
+<script type="module" src="./src/main.js?v=27"></script>
 </body>
 </html>
