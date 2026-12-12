@@ -125,8 +125,9 @@ function label(text, color, w = 256, h = 128, font = 'italic 800 84px "Arial Nar
 const CAR_LEN = 5.6;
 // Loads the team models in the background, two at a time, starting with `first`.
 // onLoaded(team, done, total) fires as each one finishes, so the game never waits on them.
-export async function loadTeamModels(onLoaded = () => {}, first = null, extra = []) {
-  const todo = [...TEAMS, ...extra].filter(t => t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
+// With onlyFirst, loads just `first` (phones: all twelve models together run them out of memory).
+export async function loadTeamModels(onLoaded = () => {}, first = null, extra = [], onlyFirst = false) {
+  const todo = (onlyFirst ? [first] : [...TEAMS, ...extra]).filter(t => t && t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
   if (!todo.length) return;
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./node_modules/three/examples/jsm/libs/draco/gltf/'));
   const total = todo.length; let done = 0;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=9';
+import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=10';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=9';
 import { initMenu } from './menu.js?v=9';
@@ -1176,7 +1176,7 @@ function toMenu() {
   show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open();
   setLights(0);
 }
-function startWeekend() { initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
+function startWeekend() { if (PHONE) loadTeamModels(onModel, TEAMS[opts.team], [], true); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
@@ -1517,7 +1517,7 @@ opts.track = clamp(opts.track | 0, 0, TRACKS.length - 1); opts.team = clamp(opts
 loadTrack(opts.track); buildWorld();
 show('loading', false); toMenu();
 // Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
-loadTeamModels((team, done, total) => {
+function onModel(team, done, total) {
   const swap = sc && sc.car.team === team ? [...cars, sc.car] : cars;
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);
@@ -1526,7 +1526,9 @@ loadTeamModels((team, done, total) => {
     scene.add(c.mesh); place(c, 0);
   }
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
-}, TEAMS[opts.team], [SC_TEAM]);
+}
+// On phones only the player's own team gets its detailed model; the rest keep the built-in design.
+loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], PHONE);
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
