@@ -1,6 +1,7 @@
 // Podium ceremony after a race: a three-step podium with a backdrop, the top three drivers waving and lifting
 // their trophies, champagne spray, confetti and fireworks, with a slow camera move. All built in code.
 import * as THREE from 'three';
+import { suitMaterials, suitUV } from './suits.js?v=1';
 
 
 export function makePodium({ scene, fx, canvasTex }) {
@@ -9,15 +10,13 @@ export function makePodium({ scene, fx, canvasTex }) {
 
   function person(team, driver, k) {
     const g = new THREE.Group();
-    const suit = new THREE.MeshStandardMaterial({ color: team.primary, roughness: 0.6 });
-    const trim = new THREE.MeshStandardMaterial({ color: team.secondary, roughness: 0.6 });
-    const glove = new THREE.MeshStandardMaterial({ color: team.secondary, roughness: 0.8 });
+    const { torso: suit, arm: sleeve, leg: trim, glove } = suitMaterials(team);   // team race suit (src/suits.js)
     const helm = new THREE.MeshStandardMaterial({ color: driver.helmet[0], roughness: 0.3, metalness: 0.1 });
     const visor = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.1, metalness: 0.6 });
     const stripe = new THREE.MeshStandardMaterial({ color: driver.helmet[1], roughness: 0.4 });
-    const leg = new THREE.CapsuleGeometry(0.11, 0.62, 4, 10);
+    const leg = suitUV(new THREE.CapsuleGeometry(0.11, 0.62, 4, 10));
     for (const sx of [-0.12, 0.12]) { const l = new THREE.Mesh(leg, trim); l.position.set(sx, 0.42, 0); l.castShadow = true; g.add(l); }
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 4, 12), suit); torso.position.y = 1.18; torso.castShadow = true; g.add(torso);
+    const torso = new THREE.Mesh(suitUV(new THREE.CapsuleGeometry(0.22, 0.5, 4, 12)), suit); torso.position.y = 1.18; torso.castShadow = true; g.add(torso);
     // helmet in the driver's colours, with a dark visor and a stripe
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), helm); head.position.y = 1.74; head.scale.set(1, 1.05, 1.1); head.castShadow = true; g.add(head);
     const vis = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.1), visor); vis.position.set(0, 1.75, 0.15); g.add(vis);
@@ -25,7 +24,7 @@ export function makePodium({ scene, fx, canvasTex }) {
     const arms = [];
     for (const sx of [-1, 1]) {
       const pivot = new THREE.Group(); pivot.position.set(sx * 0.3, 1.5, 0);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 8), suit); arm.position.y = -0.3; arm.castShadow = true; pivot.add(arm);
+      const arm = new THREE.Mesh(suitUV(new THREE.CapsuleGeometry(0.075, 0.5, 4, 8)), sleeve); arm.position.y = -0.3; arm.castShadow = true; pivot.add(arm);
       const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), glove); hand.position.y = -0.62; pivot.add(hand);
       g.add(pivot); arms.push(pivot);
     }

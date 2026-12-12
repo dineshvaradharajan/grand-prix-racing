@@ -6,7 +6,7 @@ import { buildScenery } from './scenery.js?v=9';
 import { initMenu } from './menu.js?v=9';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
-import { makePodium } from './podium.js?v=9';
+import { makePodium } from './podium.js?v=10';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail

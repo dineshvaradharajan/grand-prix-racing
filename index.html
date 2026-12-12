@@ -8,7 +8,7 @@
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v15';
+  const BUILD = 'v16';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   window.boot = s => { try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
   boot('page opened');
@@ -178,6 +178,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=15"></script>
+<script type="module" src="./src/main.js?v=16"></script>
 </body>
 </html>
