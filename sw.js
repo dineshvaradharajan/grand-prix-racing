@@ -2,7 +2,7 @@
 // first visit, so later visits load them from the device instead of downloading ~50 MB again. Everything
 // else (the page, scripts, styles) still comes from the network, so updates arrive as usual.
 // Bump CACHE when a car model file is replaced: the old cache is then thrown away.
-const CACHE = 'gp-assets-v1';
+const CACHE = 'gp-assets-v2';
 const KEEP = /\/assets\/cars\/[^/]+\.glb$|\/node_modules\/three\//;
 
 self.addEventListener('install', () => self.skipWaiting());
