@@ -1,11 +1,13 @@
-// Podium ceremony after a race: a three-step podium with a backdrop, the top three drivers waving and lifting
-// their trophies, champagne spray, confetti and fireworks, with a slow camera move. All built in code.
+// Podium ceremony after a race, as at a real grand prix: the podium is a balcony on the pit building, up at the
+// paddock club level above the garages, looking down on the pit straight where the fans gather on the track.
+// The top three wave and lift their trophies, champagne spray, confetti and fireworks; the camera starts down
+// in the crowd and rises to the balcony. All built in code.
 import * as THREE from 'three';
 import { suitMaterials, suitUV } from './suits.js?v=2';
 
 
 export function makePodium({ scene, fx, canvasTex }) {
-  let group = null, people = [], t = 0, fwT = 0;
+  let group = null, people = [], t = 0, fwT = 0, fans = null;
   const tmp = new THREE.Vector3();
 
   function person(team, driver, k) {
@@ -57,16 +59,62 @@ export function makePodium({ scene, fx, canvasTex }) {
     }, false);
   }
 
-  function show(pos, yaw, top3, trackName) {
+  function fascia(trackName) {
+    return canvasTex(1024, 96, (g, w, h) => {
+      g.fillStyle = '#0f1724'; g.fillRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.fillRect(0, h - 8, w, 8);
+      g.fillStyle = '#ffffff'; g.font = 'italic 900 50px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(`PADDOCK CLUB  ·  ${trackName.toUpperCase()} GRAND PRIX`, w / 2, h / 2 - 2);
+    }, false);
+  }
+  // fans on the track below the balcony: simple instanced people in all colours, jumping and waving
+  function makeFans(f) {
+    const n = f.n, body = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.75, 3, 8), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
+    const head = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshStandardMaterial({ color: 0xe0b18f, roughness: 0.7 }), n);
+    const arm = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.05, 0.5, 2, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), n);
+    const cols = ['#e10600', '#ff8000', '#1e41ff', '#00a19c', '#ffffff', '#ffd400', '#229971', '#111111', '#64c4ff', '#e33', '#ff87bc'].map(c => new THREE.Color(c));
+    const spots = [];
+    for (let k = 0; k < n; k++) {
+      // denser towards the front, right under the balcony
+      const z = f.z0 + Math.pow(Math.random(), 1.6) * (f.z1 - f.z0), x = (Math.random() - 0.5) * f.w * (0.55 + 0.45 * (z - f.z0) / (f.z1 - f.z0));
+      const c = cols[k % cols.length]; body.setColorAt(k, c); arm.setColorAt(k, c);
+      spots.push({ x, z, ph: Math.random() * 6, jump: Math.random() < 0.4, wave: Math.random() < 0.6 });
+    }
+    const g = new THREE.Group(); g.add(body, head, arm); g.position.y = f.y;
+    return { g, body, head, arm, spots, m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), one: new THREE.Vector3(1, 1, 1), v: new THREE.Vector3() };
+  }
+  function updateFans(F, t) {
+    const { body, head, arm, spots, m, q, e, one, v } = F;
+    spots.forEach((s, k) => {
+      const y = s.jump ? Math.max(0, Math.sin(t * 6 + s.ph)) * 0.25 : 0.02 * Math.sin(t * 3 + s.ph);
+      const yaw = Math.atan2(-s.x, -s.z);                                  // everyone looks at the podium
+      q.setFromEuler(e.set(0, yaw, 0)); m.compose(v.set(s.x, 0.6 + y, s.z), q, one); body.setMatrixAt(k, m);
+      m.compose(v.set(s.x, 1.3 + y, s.z), q, one); head.setMatrixAt(k, m);
+      // one arm up, waving
+      q.setFromEuler(e.set(0, yaw, s.wave ? 2.7 + 0.35 * Math.sin(t * 7 + s.ph) : 0.2));
+      m.compose(v.set(s.x + Math.cos(yaw) * 0.25, 1.15 + y + (s.wave ? 0.3 : 0), s.z - Math.sin(yaw) * 0.25), q, one); arm.setMatrixAt(k, m);
+    });
+    body.instanceMatrix.needsUpdate = head.instanceMatrix.needsUpdate = arm.instanceMatrix.needsUpdate = true;
+  }
+  function show(pos, yaw, top3, trackName, fanArea) {
     hide();
     group = new THREE.Group(); group.position.copy(pos); group.rotation.y = yaw; scene.add(group);
     const dark = new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.8 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(16, 0.3, 9), dark); base.position.set(0, 0.15, 1.5); base.receiveShadow = true; group.add(base);
     const carpet = new THREE.Mesh(new THREE.BoxGeometry(10, 0.04, 7), new THREE.MeshStandardMaterial({ color: 0xa3101f, roughness: 0.9 }));
     carpet.position.set(0, 0.32, 2); carpet.receiveShadow = true; group.add(carpet);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 7), new THREE.MeshBasicMaterial({ map: backdropTex(trackName) }));
-    back.position.set(0, 3.8, -1.6); group.add(back);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(16.4, 7.4, 0.3), dark); frame.position.set(0, 3.8, -1.8); group.add(frame);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 5.2), new THREE.MeshBasicMaterial({ map: backdropTex(trackName) }));
+    back.position.set(0, 2.9, -1.6); group.add(back);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(16.4, 5.6, 0.3), dark); frame.position.set(0, 2.9, -1.8); group.add(frame);
+    // the balcony: a glass balustrade with a steel rail, a deep fascia under the floor, and a roof canopy
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(16, 1.05, 0.05), new THREE.MeshStandardMaterial({ color: 0x9fc6e6, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.3 }));
+    glass.position.set(0, 0.85, 5.95); group.add(glass);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(16.1, 0.07, 0.12), new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.8, roughness: 0.25 }));
+    rail.position.set(0, 1.4, 5.95); group.add(rail);
+    for (const sx of [-8, 8]) { const side = glass.clone(); side.scale.set(9 / 16, 1, 1); side.rotation.y = Math.PI / 2; side.position.set(sx, 0.85, 1.5); group.add(side); }
+    const fas = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.3, 0.35), [dark, dark, dark, dark, new THREE.MeshBasicMaterial({ map: fascia(trackName) }), dark]);
+    fas.position.set(0, -0.5, 6.05); group.add(fas);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(17, 0.25, 4), dark); canopy.position.set(0, 6.0, 0.2); canopy.castShadow = true; group.add(canopy);
+    if (fanArea) { fans = makeFans(fanArea); group.add(fans.g); updateFans(fans, 0); }
     const steps = [[0, 1.5, '1'], [-2.5, 1.0, '2'], [2.5, 0.65, '3']];
     people = [];
     steps.forEach(([x, h, n], k) => {
@@ -93,13 +141,14 @@ export function makePodium({ scene, fx, canvasTex }) {
     t = 0; fwT = 1.5;
     group.updateMatrixWorld(true);
   }
-  function hide() { if (group) { scene.remove(group); group = null; people = []; } }
+  function hide() { if (group) { scene.remove(group); group = null; people = []; fans = null; } }
 
   const world = (x, y, z) => tmp.set(x, y, z).applyMatrix4(group.matrixWorld);
   const vdir = (x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).sub(group.position);
   function update(dt) {
     if (!group) return;
     t += dt;
+    if (fans) updateFans(fans, t);
     for (const p of people) {
       const [L, R] = p.arms, wave = Math.sin(t * 5 + p.phase);
       // 0–4 s waving · 4–9 s trophy lifted high · then champagne
@@ -135,7 +184,9 @@ export function makePodium({ scene, fx, canvasTex }) {
   // camera: starts wide and drifts in, swinging gently from side to side
   function camera(cam) {
     if (!group) return;
-    const r = 20 - 9 * Math.min(1, t / 7), a = Math.sin(t * 0.18) * 0.45, h = 3.2 + 1.5 * Math.max(0, 1 - t / 7);
+    // starts down among the fans on the track, looking up at the balcony, then rises to the drivers
+    const u = Math.min(1, Math.max(0, (t - 2.5) / 7)), rise = u * u * (3 - 2 * u);
+    const r = 20 - 8 * rise, a = Math.sin(t * 0.18) * 0.45, h = -5.4 + 8.8 * rise;
     cam.position.copy(world(Math.sin(a) * r, h, Math.cos(a) * r + 1));
     cam.lookAt(world(0, 2.3, 0));
     cam.fov = 45; cam.updateProjectionMatrix();

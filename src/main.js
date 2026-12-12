@@ -6,7 +6,7 @@ import { buildScenery } from './scenery.js?v=10';
 import { initMenu } from './menu.js?v=10';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
-import { makePodium } from './podium.js?v=11';
+import { makePodium } from './podium.js?v=12';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=2';
 import { makeTrackside } from './trackside.js?v=10';
@@ -305,6 +305,25 @@ function garageDoor(t) {
     g.fillStyle = t.chip; g.globalAlpha = 0.9; g.font = 'italic 900 120px Arial, sans-serif'; g.textAlign = 'center'; g.fillText(t.num, w / 2, 190);
   }, false);
 }
+// pit box board: team colours, the two drivers' surnames with their codes
+function boxNames(t, ds) {
+  return canvasTex(512, 176, (g, w, h) => {
+    g.fillStyle = '#111317'; g.fillRect(0, 0, w, h); g.fillStyle = t.primary; g.fillRect(0, 0, w, 16); g.fillRect(0, h - 16, w, 16);
+    g.textBaseline = 'middle';
+    ds.forEach((d, k) => {
+      const y = 52 + k * 72;
+      g.fillStyle = t.primary; g.fillRect(14, y - 26, 96, 52);
+      g.fillStyle = lumHex(t.primary) > 0.5 ? '#111' : '#fff'; g.font = '900 34px Arial, sans-serif'; g.textAlign = 'center'; g.fillText(d.code, 62, y + 1);
+      g.fillStyle = '#fff'; g.font = 'italic 900 48px Arial, sans-serif'; g.textAlign = 'left'; g.fillText(d.last.toUpperCase(), 128, y + 2);
+    });
+  }, false);
+}
+function groundNames(ds) {
+  return canvasTex(512, 208, (g, w, h) => {
+    g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = 'italic 900 70px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    ds.forEach((d, k) => g.fillText(d.last.toUpperCase(), w / 2, 56 + k * 96));
+  }, false);
+}
 function teamBoard(t) {
   return canvasTex(512, 128, (g, w, h) => {
     g.fillStyle = t.primary; g.fillRect(0, 0, w, h);
@@ -414,6 +433,17 @@ function buildWorld() {
       door.position.copy(at(face, 2.6)); door.rotation.y = yaw;
       const board = add(new THREE.PlaneGeometry(bayW, 1.5), new THREE.MeshBasicMaterial({ map: teamBoard(t) }));
       board.position.copy(at(face - 0.02, 6.15)); board.rotation.y = yaw;
+      // the two drivers of this box: a board hanging over the box (facing the cars coming down the lane) and their
+      // names painted on the ground in the box
+      const ds = (DRIVERS[t.id] || []).slice(0, 2), names = boxNames(t, ds);
+      const hang = add(new THREE.PlaneGeometry(3.2, 1.1), new THREE.MeshBasicMaterial({ map: names, side: THREE.DoubleSide }));
+      hang.position.copy(at(PIT.d + ps * 0.0, 4.6)); hang.rotation.y = Math.atan2(TX[bi], TZ[bi]) + Math.PI;
+      for (const sx of [-1.7, 1.7]) {
+        const rod = add(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 5), new THREE.MeshStandardMaterial({ color: 0x9aa0a8 }));
+        rod.position.copy(at(PIT.d + sx * ps * 0.92, 5.8));
+      }
+      const paint = add(new THREE.PlaneGeometry(3.2, 1.3), new THREE.MeshBasicMaterial({ map: groundNames(ds), transparent: true }));
+      paint.rotation.x = -Math.PI / 2; paint.rotation.z = -Math.atan2(TX[bi], TZ[bi]) + Math.PI / 2 * (ps > 0 ? 1 : -1);   // reads from the garage side paint.position.copy(at(PIT.d - ps * 0.2, 0.052));
     }
   }
 
@@ -764,7 +794,7 @@ function enterPit(c, comp) {
   c.pit = { ph: 'in', t: 0, total: 1, comp, d0: c.d, s0: Math.min(s, PIT.in - 12), wait: 0, crew: null, lim: !c.isPlayer && !(state === 'race' && !timed() && Math.random() < 0.04) };   // a few AI get it wrong
   c.wantPit = false; c.pitReq = -1;
   if (c.isPlayer) { pitPanel(true); const b = $('limBtn'); b.classList.remove('hidden', 'on'); }
-  else if (state === 'race' && !timed()) {
+  else if (state === 'race' && !timed() && !stratRival(c)) {
     const ord = order(), i = ord.indexOf(c), me = ord.indexOf(player);
     if (i === me - 1) say('rivalPit', [['ENG', `${c.name} ahead is pitting. Push now, this is your chance.`]], { prio: 1, cool: 25 });
     else if (i === me + 1) say('rivalPit', [['ENG', `${c.name} behind has pitted. Keep pushing.`]], { prio: 1, cool: 25 });
@@ -1056,9 +1086,110 @@ $('rfGo').onclick = () => endRed();
 
 // ───────────────────────── team radio: race events ─────────────────────────
 const rr = { pos: 0, startPos: 0, start: false, posT: 0, rain: false, tyre: false, fast: 0 };
+// ───────────────────────── pit strategy on the radio ─────────────────────────
+// The strategist plans the race from the tyre model (Plan A), calls the pit window with where we would rejoin,
+// "box this lap", reacts to undercut threats and chances, safety cars and VSCs (cheap stops), tyres dropping
+// off faster than planned (Plan B), and gives the plan to the end after every stop.
+const stintLaps = (k, wear = 0) => Math.max(0, Math.floor((0.72 - wear) * clamp(sessLaps, 3, 22) / COMPS[k].rate));
+const lapNow = p => Math.max(1, p.lapCount + 1);                      // the lap we are on, 1-based
+const stratOn = () => sess !== 'quali' && sess !== 'practice' && !timed() && sessLaps >= 3 && state === 'race';
+function makePlan(p) {
+  const now = lapNow(p), rem = sessLaps - now + 1, cur = p.tyre.comp, wet = wx.wet > 0.4 || cur === 3;
+  if (wet || rem <= 1) return null;
+  const curLeft = stintLaps(cur, p.tyre.wear);
+  if (curLeft >= rem && !needsSecond(p)) return { stops: 0 };
+  // when to stop: as late as the tyres allow, or (only for the second compound) so the next set just lasts
+  let pit = now + Math.max(0, Math.min(curLeft, rem - 2));
+  const pick = after => { for (const k of [0, 1, 2]) if (!(needsSecond(p) && k === cur) && stintLaps(k) >= after) return k; return 2; };
+  let next = pick(sessLaps - pit);
+  if (curLeft >= rem) { next = [0, 1, 2].find(k => k !== cur) ?? 1; pit = Math.max(now, sessLaps - Math.max(2, stintLaps(next) - 1)); next = pick(sessLaps - pit); }
+  const stops = sessLaps - pit > stintLaps(next) + 1 ? 2 : 1;
+  return { stops, pit: Math.max(now, Math.min(pit, sessLaps - 1)), next };
+}
+const pitLoss = () => { const L = (PIT.end - PIT.auto) * DS; return L / PIT.v + 2.6 - L / 55; };   // seconds lost by stopping
+// where we would come out if we stopped now: position, the car ahead and the gap to the one behind
+function rejoin(p) {
+  const loss = pitLoss(), ord = order().filter(c => !c.dnf), me = ord.indexOf(p);
+  const behind = ord.slice(me + 1).map(c => ({ c, g: (p.prog - c.prog) * DS / 55 })).filter(o => o.g > 0);
+  const passed = behind.filter(o => o.g < loss), clear = behind.find(o => o.g >= loss);
+  const ahead = passed.length ? passed[passed.length - 1].c : ord[me - 1];
+  return { pos: me + 1 + passed.length, ahead, clear: clear ? { c: clear.c, gap: clear.g - loss } : null };
+}
+function rejoinTxt(p) {
+  const r = rejoin(p);
+  return ` Box now and we come out P${r.pos}${r.ahead ? `, behind ${surname(r.ahead)}` : ''}${r.clear && r.clear.gap < 4 ? `, ${r.clear.gap.toFixed(1)} clear of ${surname(r.clear.c)}` : ''}.`;
+}
+const planTxt = (p, pl) => !pl ? '' : pl.stops === 0 ? `No stop planned, these ${COMPS[p.tyre.comp].n}s go to the end. Look after them.`
+  : `${pl.stops === 2 ? 'Two stops' : 'One stop'}. ${COMPS[p.tyre.comp].n}s to around lap ${pl.pit}, then ${COMPS[pl.next].n}s${pl.stops === 2 ? ', and one more stop later' : ' to the end'}.`;
+function boxCall(p, why) {
+  const pl = p.strat?.plan; if (!pl || p.pit) return;
+  p.boxWarned = true; p.strat.called = lapNow(p);
+  say('stratBox', [['ENG', `${why}Box this lap, box this lap. ${COMPS[pl.next].n} tyres.`], ['DRV', 'Copy, box this lap.']], { prio: 3, cool: 5 });
+}
+function strategy(dt) {
+  const p = player;
+  if (!stratOn() || p.finished || p.dnf) return;
+  if (!p.strat && raceT > 14) {                        // Plan A, early on lap 1
+    p.strat = { plan: makePlan(p), stops: p.stops };
+    if (p.strat.plan) say('planA', [['ENG', `Strategy: Plan A is ${planTxt(p, p.strat.plan).replace(/^./, m => m.toLowerCase())}`], ['DRV', 'Copy.']], { prio: 2, cool: 999 });
+    return;
+  }
+  const S = p.strat; if (!S) return;
+  if (p.stops !== S.stops && !p.pit) {                   // just rejoined from a stop: the plan from here
+    S.stops = p.stops; S.plan = makePlan(p); S.called = 0; S.windowSaid = 0; p.boxWarned = false;
+    if (S.plan) say('planAfter', [['ENG', `From here: ${planTxt(p, S.plan)}`]], { prio: 2, cool: 4 });
+  }
+  // safety car or VSC: a cheap stop if one is due in the next few laps
+  const neutral = sc && !sc.ending ? 'Safety car' : vsc && !vsc.ending ? 'VSC' : null;
+  if (neutral && S.neutral !== neutral) {
+    S.neutral = neutral;
+    const pl = S.plan, left = sessLaps - lapNow(p);
+    if (pl && pl.stops > 0 && left >= 2 && !p.pit && lapNow(p) >= pl.pit - 7) boxCall(p, `${neutral}! It's a cheap stop, we lose half the time. `);
+    else if (pl) say('stratStay', [['ENG', `${neutral}. We stay out and keep track position.`]], { prio: 2, cool: 20 });
+  }
+  if (!neutral) S.neutral = null;
+}
+// at every new lap: the pit window, box calls, Plan B, and the undercut when we are stuck behind someone
+function stratLap() {
+  const p = player, S = p.strat;
+  if (!S || !stratOn() || p.finished || p.dnf || p.pit) return;
+  const pl = S.plan, now = lapNow(p);
+  if (!pl || pl.stops === 0) return;
+  // tyres dropping off faster than planned
+  const curLeft = stintLaps(p.tyre.comp, p.tyre.wear);
+  if (now + curLeft < pl.pit - 1) {
+    S.plan = makePlan(p);
+    if (S.plan && S.plan.stops) say('planB', [['ENG', `The tyres are dropping off faster than we expected. Plan B: box lap ${S.plan.pit} for ${COMPS[S.plan.next].n}s.`], ['DRV', 'Yeah, the rears are gone.']], { prio: 2, cool: 30 });
+    return;
+  }
+  if (S.called && now > S.called) {                    // we were told to box and stayed out
+    S.plan = makePlan(p); S.called = 0;
+    if (S.plan && S.plan.stops) say('stayedOut', [['ENG', `We stayed out. OK, Plan B, box lap ${S.plan.pit}.`]], { prio: 2, cool: 20 });
+    return;
+  }
+  if (now === pl.pit - 2 && !S.windowSaid) { S.windowSaid = now; say('window', [['ENG', `Pit window is open. Target lap ${pl.pit} for ${COMPS[pl.next].n}s.${rejoinTxt(p)}`]], { prio: 2, cool: 20 }); return; }
+  if (now >= pl.pit && !S.called) { boxCall(p, ''); return; }
+  // stuck within a second of the car ahead for two laps, near the window: try the undercut
+  const ord = order(), a = ord[ord.indexOf(p) - 1];
+  const g = a ? (a.prog - p.prog) * DS / 55 : 99;
+  S.stuck = g < 1.2 && a && !a.pit ? (S.stuck || 0) + 1 : 0;
+  if (S.stuck >= 2 && now >= pl.pit - 3 && now < pl.pit) { S.stuck = 0; S.plan.pit = now; boxCall(p, `We can't get past ${surname(a)} on track. Let's try the undercut, push hard on the out-lap. `); }
+}
+// an AI car near us pits: undercut threat or overcut chance
+function stratRival(c) {
+  const p = player, S = p.strat;
+  if (!S || !stratOn() || p.finished || p.pit || c.dnf) return false;
+  const pl = S.plan, ord = order(), i = ord.indexOf(c), me = ord.indexOf(p), now = lapNow(p);
+  const g = Math.abs(c.prog - p.prog) * DS / 55;
+  if (!pl || pl.stops === 0 || g > 3.5) return false;
+  if (i === me + 1 && now >= pl.pit - 5 && sessLaps - now >= 2) { pl.pit = now; boxCall(p, `${surname(c)} behind has boxed, that's the undercut. We cover it. `); return true; }
+  if (i === me - 1) { say('overcut', [['ENG', `${surname(c)} ahead has pitted. Stay out and push, we go for the overcut. Fast laps now!`], ['DRV', 'Copy, pushing.']], { prio: 2, cool: 20 }); return true; }
+  return false;
+}
 function raceRadio(dt) {
   const p = player, ord = order(), pos = ord.indexOf(p) + 1;
   if (p.finished) return;
+  strategy(dt);
   if (!rr.start && raceT > 7) {
     rr.start = true;
     const d = rr.startPos - pos;
@@ -1079,9 +1210,10 @@ function raceRadio(dt) {
 }
 // on each new lap: last-lap call, or a gap report every other lap
 function lapRadio() {
+  stratLap();
   const p = player, ord = order(), i = ord.indexOf(p), v = 62;
   if (p.lapCount === 1 && needsSecond(p)) say('twoComp', [['ENG', 'Reminder: dry race, we have to use two different compounds. At least one stop.']], { prio: 1, cool: 999 });
-  if (mustStop(p) && !p.pit) say('mustStop', [['ENG', `Box this lap, box this lap. We still need a second compound or we are disqualified. ${COMPS[recTyre(p)].n} tyres are ready.`], ['DRV', 'Copy, boxing.']], { prio: 3, cool: 60 });
+  if (mustStop(p) && !p.pit && !p.strat?.called) say('mustStop', [['ENG', `Box this lap, box this lap. We still need a second compound or we are disqualified. ${COMPS[recTyre(p)].n} tyres are ready.`], ['DRV', 'Copy, boxing.']], { prio: 3, cool: 60 });
   if (p.lapCount === sessLaps - 1) { say('final', [['ENG', i === 0 ? "Last lap and you're leading. Bring it home!" : `Last lap. P${i + 1}, give it everything.`]], { prio: 2 }); return; }
   if (p.lapCount % 2) return;
   const a = ord[i - 1], b = ord[i + 1], gap = c => (Math.abs(c.prog - p.prog) * DS / v).toFixed(1);
@@ -1280,8 +1412,8 @@ function updatePlayer(p, dt, live) {
 
   p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
   p.ers = clamp(p.ers + (p.boost ? -0.22 : 0.05) * dt, 0, 1);
-  const top = state === 'formation' ? formationTop(p) : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);
-  if (thr && !p.finished) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
+  const top = state === 'formation' ? formationTop(p) : p.cool ? 34 : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);   // cool-down: ~120 km/h
+  if (thr && (!p.finished || p.cool)) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
   if (brk || p.finished && vf > top) {
     if (vf > 0.5) vf = Math.max(0, vf - (28 + 0.3 * vf) * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
@@ -1381,6 +1513,7 @@ function updateAI(c, dt) {
   if (vsc) top = Math.min(top, VSC_V - 1);
   let vt = cornerSpeed(i, lat, brake, top), tow = 0;
   let target = sc ? 0 : clamp(KAP[(i + 6) % N] * 260 + c.lane, -(HW - 1.6), HW - 1.6);
+  if (c.finished) { top = Math.min(top, 34); target = Math.abs(KAP[i]) < 0.002 ? Math.sin(raceT * 0.9 + c.skill * 9) * 3.5 : 0; }   // cool-down lap: easy pace, weaving to pick up rubber
   if (c.flag === 'blue') {                                 // move over to the side the leader is not on, and lift
     const L = c.blueBy, side = L && Math.abs(L.d - c.d) > 0.5 ? Math.sign(c.d - L.d) : (c.d >= 0 ? 1 : -1);
     target = side * (HW - 1.7);
@@ -1793,10 +1926,12 @@ function startCoolDown() {
   const p = player, pos = order().indexOf(p) + 1;
   p.cool = { t: 0, s0: p.prog };
   finishRadio(false, pos); if (pos <= 3) celebrate();
+  say('coolDown', [['ENG', 'Cool-down lap now. Easy on the car, let the tyre and brake temperatures come down. Pick up some rubber, then bring it to parc fermé.'], ['DRV', 'Copy. Thanks, everyone!']], { prio: 1, cool: 999 });
   const b = $('skipForm'); b.textContent = 'SKIP COOL-DOWN LAP ›'; b.classList.remove('hidden');
 }
 function updateCoolDown(dt) {
   const p = player; p.cool.t += dt;
+  if (!p.cool.said && p.cool.t > 30) { p.cool.said = true; const a = avgTemp(p); say('coolT', [['ENG', `Tyres are down to ${Math.round(a)} degrees, brakes are cooling nicely. All good.`]], { prio: 1, cool: 999 }); }
   if ((p.prog - p.cool.s0) * DS > TRACK_LEN * 0.85 || p.cool.t > 100) endSession();
 }
 
@@ -1919,11 +2054,13 @@ function parcCamera(cam) {                       // low TV shot sliding along th
 function startPodium() {
   state = 'podium';
   show('hud', false); pitPanel(false);
-  const { top, sP, ps } = placeTop3(), i = idx(sP);
+  const { top, ps } = placeTop3(), sP = PIT.out - 8, i = idx(sP);
   if (myBox) myBox.visible = false;
-  trackPos(sP, ps * (HW + 7.5), podiumAt);
-  podiumAt = new THREE.Vector3(podiumAt.x, 0, podiumAt.z);
-  podium.show(podiumAt, Math.atan2(-ps * LX[i], -ps * LZ[i]), top.map(c => ({ team: c.team, driver: c.driver })), TRACK.name);
+  trackPos(sP, ps * (B_GARAGE + 0.2), podiumAt);
+  podiumAt = new THREE.Vector3(podiumAt.x, 7.05, podiumAt.z);      // on top of the garages, in front of the paddock club glass
+  // fans on the track below: from just past the pit wall to the far side of the track (podium-local z, metres)
+  const zw = B_GARAGE + 0.2 - (HW + 3.2), fanArea = { n: LIGHT >= 2 ? 160 : 420, y: -7.05, z0: zw, z1: zw + 2 * HW + 1, w: 40 };
+  podium.show(podiumAt, Math.atan2(-ps * LX[i], -ps * LZ[i]), top.map(c => ({ team: c.team, driver: c.driver })), TRACK.name, fanArea);
   $('podSub').textContent = `${TRACK.name.toUpperCase()} GRAND PRIX`;
   $('podList').innerHTML = top.map((c, k) => `<div class="${c.isPlayer ? 'me' : ''}"><b>${k + 1}</b><i style="background:${c.css}"></i><span><strong>${fullName(c.driver)}</strong><small>${c.team.name}</small></span></div>`).join('');
   show('podiumUI', true);
@@ -2295,4 +2432,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
