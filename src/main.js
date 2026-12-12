@@ -9,6 +9,7 @@ import { makeRadio } from './radio.js?v=9';
 import { makePodium } from './podium.js?v=11';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=1';
+import { makeTrackside } from './trackside.js?v=6';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
@@ -422,25 +423,14 @@ function buildWorld() {
   }
 
   // trackside boards
-  const ad = canvasTex(1024, 192, (g, w, h) => {
-    g.fillStyle = '#e10600'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#fff'; g.font = 'italic 800 118px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('GRAND PRIX RACING', w / 2, h / 2 + 6);
-  }, false);
-  const adMat = new THREE.MeshBasicMaterial({ map: ad });
-  for (let i = 60, k = 0; i < N - 150; i += 55, k++) {
-    if (Math.abs(KAP[i]) > 0.004) continue;
-    const side = k % 2 ? 1 : -1;
-    const b = add(new THREE.PlaneGeometry(18, 3.4), adMat);
-    b.position.set(PX[i] + LX[i] * side * (HW + WALL + 0.45), 2.6, PZ[i] + LZ[i] * side * (HW + WALL + 0.45));
-    b.rotation.y = Math.atan2(-side * LX[i], -side * LZ[i]);
-  }
-
   buildScenery({ PX, PZ, TX, TZ, LX, LZ, KAP, LD, N, DS, HW, WALL, KERB, PIT, VMAX, track: TRACK, ribbon, canvasTex, noise, idx, add, world });
+  // advertising, marshal posts and spectators (trackside.js)
+  trackside = makeTrackside({ PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track: TRACK, canvasTex, idx, world }, PHONE || opts.gfx === 0);
   const gc = new THREE.Color(TRACK.ground); groundRGB = [gc.r * 1.15, gc.g * 1.1, gc.b];
   fx.clear();
 }
 let groundRGB = [0.5, 0.45, 0.35];
+let trackside = null, marshalFlag = '';
 function gridProg(k) { return -(3 + k * 3.2); }
 function gridLane(k) { return k % 2 ? -3.6 : 3.6; }
 
@@ -1235,8 +1225,9 @@ function updateHUD(dt) {
   const worst = Object.entries(p.dmg).sort((a, b) => b[1] - a[1])[0];
   if (worst[1] > 0.15 && !p.pit) info.push(`${PART[worst[0]].toUpperCase()} DAMAGE ${Math.round(worst[1] * 100)}%`);
   $('info').textContent = info.join(' · ');
-  $('flagBar').textContent = sc ? (sc.ending ? 'SAFETY CAR IN THIS LAP' : 'SAFETY CAR · NO OVERTAKING') : '';
-  $('flagBar').classList.toggle('hidden', !sc);
+  $('flagBar').textContent = sc ? (sc.ending ? 'SAFETY CAR IN THIS LAP' : 'SAFETY CAR · NO OVERTAKING') : marshalFlag;
+  $('flagBar').classList.toggle('hidden', !sc && !marshalFlag);
+  $('flagBar').className = !sc && marshalFlag.startsWith('BLUE') ? 'blue' : !sc && !marshalFlag ? 'hidden' : '';
   $('wxIcon').textContent = wx.rain > 0.5 ? 'RAIN' : wx.rain > 0.05 ? 'DRIZZLE' : wx.wet > 0.3 ? 'DAMP' : 'DRY';
   $('wxIcon').className = wx.rain > 0.05 || wx.wet > 0.3 ? 'wet' : '';
   updatePitPanel(); updatePitHint();
@@ -1533,6 +1524,7 @@ $('menuBtn').onclick = toMenu; $('quitBtn').onclick = toMenu; $('resumeBtn').onc
 const camPos = new THREE.Vector3(), look = new THREE.Vector3();
 let shakeT = 0;
 function updateCamera(dt) {
+  if (window.__freeCam) return;                        // tests point the camera themselves
   const p = player;
   // the cockpit camera sits where the player's own helmet is, so hide that driver while driving on it
   if (p && p.drv3d) p.drv3d.visible = camMode !== 2 || state === 'menu' || state === 'podium';
@@ -1590,6 +1582,7 @@ function updateCamera(dt) {
 // ───────────────────────── main loop ─────────────────────────
 function step(dt) {
   intro.update(dt);
+  if (trackside && player) marshalFlag = trackside.update(dt, { cars, sc, player, race: state === 'race' && !timed(), racing: state === 'race' && raceT > 8 });
   if (state === 'menu') { menuT += dt; return; }
   if (state === 'podium') { podium.update(dt); return; }
   if (paused) return;
@@ -1726,4 +1719,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

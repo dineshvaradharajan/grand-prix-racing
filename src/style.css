@@ -414,3 +414,4 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #aidTag.drs { display: inline-block; background: #22d36b; color: #08130c; border-color: #22d36b; }
 #aidTag.arm { display: inline-block; color: #22d36b; border-color: #22d36b; }
 #aidTag.otm { display: inline-block; background: #b04bff; color: #fff; border-color: #b04bff; }
+#flagBar.blue { background: #1a6dff; color: #fff; }
