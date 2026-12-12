@@ -135,6 +135,7 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #tower div.me { background: rgba(255, 255, 255, .94); color: var(--ink); font-weight: 700; }
 #tower div span { margin-left: auto; font-size: 12px; opacity: .85; }
 #tower div span em { font-style: normal; font-weight: 800; margin-left: 6px; }
+#tower div span.out { color: #ff3b30; font-weight: 800; opacity: 1; letter-spacing: .04em; }
 
 #hudTC { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #sess { background: var(--panel); border-radius: 4px; padding: 5px 14px; font-size: 13px; font-weight: 700; letter-spacing: .14em; white-space: nowrap; border-bottom: 2px solid var(--red); }
