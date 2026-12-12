@@ -446,3 +446,16 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #skipForm { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); pointer-events: auto; background: rgba(11, 13, 18, .7); color: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px; font-weight: 800; letter-spacing: .1em; font-size: 12px; cursor: pointer; }
 #skipForm.hidden { display: none; }
 #msg { display: none !important; }
+
+/* sector times */
+#sectors { display: flex; gap: 3px; background: var(--panel); border-radius: 4px; padding: 3px; }
+#sectors div { width: 74px; padding: 3px 6px 4px; border-radius: 3px; background: rgba(255, 255, 255, .06); border-bottom: 3px solid rgba(255, 255, 255, .18); text-align: center; }
+#sectors small { display: block; font-size: 9px; letter-spacing: .14em; opacity: .7; }
+#sectors b { font-size: 15px; font-variant-numeric: tabular-nums; font-style: italic; }
+#sectors .run b { opacity: .85; }
+#sectors .run { border-bottom-color: #fff; }
+#sectors .old { opacity: .45; }
+#sectors .purple { background: #8a2be2; border-bottom-color: #c58bff; }
+#sectors .green { background: #12a150; border-bottom-color: #4dea8f; }
+#sectors .yellow { background: #d9a400; border-bottom-color: #ffe066; color: #111; }
+@media (max-height: 520px) { #sectors div { width: 58px; padding: 2px 4px 3px; } #sectors b { font-size: 12px; } #sectors small { font-size: 8px; } }

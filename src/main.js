@@ -530,6 +530,36 @@ function newCar(team, prog, lane, isPlayer, skill, entry = null) {
   return c;
 }
 // Called every step; returns true when the car has just crossed the line.
+// ───────────────────────── sector times ─────────────────────────
+// The lap is split in three equal sectors. Every car's sector times are kept: purple = the fastest anyone has done
+// this session, green = the driver's own best, yellow = slower than their best. The HUD box shows the player's.
+let secBest = [0, 0, 0];
+function sectorCheck(c) {
+  const rel = ((c.prog % N) + N) % N, k = Math.min(2, Math.floor(rel / (N / 3)));
+  if (c.sec === undefined) { c.sec = k; c.secT0 = raceT; c.sBest = [0, 0, 0]; c.sNow = [null, null, null]; c.sCol = ['', '', '']; return; }
+  if (k === c.sec) return;
+  const done = c.sec, t = raceT - c.secT0, moved = (k - done + 3) % 3;
+  c.sec = k; c.secT0 = raceT;
+  if (moved !== 1 || c.lapCount < 0 || c.pit || t < 3) { if (k === 0) c.sNow = [null, null, null]; return; }   // out lap, pits, odd jumps
+  let col = 'yellow';
+  if (!secBest[done] || t < secBest[done]) { secBest[done] = t; col = 'purple'; }
+  else if (!c.sBest[done] || t < c.sBest[done]) col = 'green';
+  if (!c.sBest[done] || t < c.sBest[done]) c.sBest[done] = t;
+  c.sNow[done] = t; c.sCol[done] = col;
+  if (c.isPlayer && col === 'purple' && timed()) say('purple', [['ENG', pick([`Purple sector ${done + 1}!`, `Fastest sector ${done + 1} of anyone. Keep it going.`, `That's purple in sector ${done + 1}.`])]], { prio: 1, cool: 12 });
+  if (k === 0) { c.sLast = [...c.sNow]; c.sNow = [null, null, null]; }   // lap done: it becomes the dimmed reference
+}
+function sectorHUD(p) {
+  if (p.sec === undefined) return;
+  const cells = $('sectors').children;
+  for (let k = 0; k < 3; k++) {
+    const el = cells[k], b = el.lastElementChild;
+    if (k === p.sec && p.lapCount >= 0) { el.className = 'run'; b.textContent = (raceT - p.secT0).toFixed(1); }
+    else if (p.sNow[k] != null) { el.className = p.sCol[k]; b.textContent = p.sNow[k].toFixed(3); }
+    else if (p.sLast && p.sLast[k] != null) { el.className = 'old ' + p.sCol[k]; b.textContent = p.sLast[k].toFixed(3); }
+    else { el.className = ''; b.textContent = '–'; }
+  }
+}
 function lapCheck(c) {
   const ln = Math.floor(c.prog / N);
   if (ln <= c.lapCount) return false;
@@ -1370,9 +1400,10 @@ const leds = $('leds'); leds.innerHTML = '<i></i>'.repeat(15);
 const ledEls = [...leds.children];
 const tyreEls = [...$('tyreCar').querySelectorAll('i')];
 const wearCol = w => w > 0.8 ? '#e10600' : w > 0.55 ? '#ffd23c' : '#2bd66b';
-const gapTxt = g => g >= 60 ? '+1 LAP' : g.toFixed(1) + 's';
+const gapTxt = g => g >= 60 ? '1 LAP' : g.toFixed(1) + 's';   // the caller adds the + or −
 const prevGap = { a: 0, b: 0 };
 function updateHUD(dt) {
+  if (player) sectorHUD(player);
   const p = player, kmh = Math.abs(p.v) * 3.6, mph = opts.units === 1;
   const gf = clamp(Math.abs(p.v) / (VMAX + 8), 0, 0.999) * 8, gear = Math.floor(gf) + 1, rpm = 0.3 + 0.7 * (gf - Math.floor(gf));
   $('speed').textContent = Math.round(mph ? kmh * 0.6214 : kmh);
@@ -1543,6 +1574,7 @@ function startSeason() {
 function startSession() {
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   qs = sess === 'quali' ? { seg: 1 } : null;
+  secBest = [0, 0, 0];
   sessLaps = sess === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
   if (!sessDur) applyGridPens();
   setWeather();
@@ -2024,7 +2056,7 @@ function step(dt) {
     }
     if (!T) for (const c of cars) if (!c.finished && c.prog >= sessLaps * N) { c.finished = true; c.finishT = raceT; }
     let crossed = false;
-    for (const c of cars) { if (c.qOut && !c.isPlayer) continue; const x = lapCheck(c); if (c.isPlayer) crossed = x; }
+    for (const c of cars) { if (c.qOut && !c.isPlayer) continue; if (!c.isSC && !c.gone) sectorCheck(c); const x = lapCheck(c); if (c.isPlayer) crossed = x; }
     if (state === 'race' && T) {
       if (!p.onTrack && p.valid && p.lapCount >= 0) { p.valid = false; showMsg('LAP INVALID · TRACK LIMITS', 1.8, true, 'That lap is deleted, track limits. Finish it and go again.'); }
       if (crossed && p.lapCount >= 1) {
@@ -2106,4 +2138,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
