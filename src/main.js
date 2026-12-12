@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=10';
+import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=11';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=9';
 import { initMenu } from './menu.js?v=9';
@@ -71,6 +71,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+boot('renderer ready');
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xc9dcf0, 350, 2200);
@@ -80,6 +81,7 @@ scene.environmentIntensity = 0.55;
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 5000);
 const post = makePost(renderer, scene, camera, opts.gfx ? 4 : 0);
 const fx = makeParticles(scene);
+boot('effects ready');
 function applyGfx() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.5, 2][opts.gfx]));
   renderer.setSize(innerWidth, innerHeight); post.resize(innerWidth, innerHeight);
@@ -1176,7 +1178,7 @@ function toMenu() {
   show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open();
   setLights(0);
 }
-function startWeekend() { if (PHONE) loadTeamModels(onModel, TEAMS[opts.team], [], true); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
+function startWeekend() { boot('race weekend starting'); if (PHONE) loadTeamModels(onModel, TEAMS[opts.team], [], true); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
@@ -1511,13 +1513,16 @@ function frame(now) {
   if (lineMesh) lineMesh.visible = opts.assist.line && state !== 'menu';
   updateEffects(paused ? 0 : dt);
   post.render();
+  if (!bootT) { bootT = now; boot('first frame drawn'); } else if (now - bootT > bootN * 1000 && bootN <= 120) { boot(`running ${bootN}s (${state})`); bootN += 5; }
 }
+let bootT = 0, bootN = 5;
 
 opts.track = clamp(opts.track | 0, 0, TRACKS.length - 1); opts.team = clamp(opts.team | 0, 0, TEAMS.length - 1);
-loadTrack(opts.track); buildWorld();
-show('loading', false); toMenu();
+boot('game code loaded'); loadTrack(opts.track); boot('track built'); buildWorld(); boot('world built');
+show('loading', false); toMenu(); boot('menu shown');
 // Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
 function onModel(team, done, total) {
+  boot(`car model ${team.id} ${team.glb ? 'loaded' : 'failed'} (${done}/${total})`);
   const swap = sc && sc.car.team === team ? [...cars, sc.car] : cars;
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);

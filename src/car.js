@@ -133,6 +133,7 @@ export async function loadTeamModels(onLoaded = () => {}, first = null, extra = 
   const total = todo.length; let done = 0;
   const worker = async () => {
     for (let t; (t = todo.shift());) {
+      globalThis.boot?.(`loading car model ${t.id}`);
       try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); } catch (e) { console.warn('Could not load', t.model, e); }
       onLoaded(t, ++done, total);
     }
