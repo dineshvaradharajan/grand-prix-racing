@@ -403,3 +403,14 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #pitTimer small { display: block; }
 #pitTimer b { font-size: 44px; font-style: italic; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
 #pitTimer.done { border-top-color: #22d36b; } #pitTimer.done b { color: #22d36b; }
+
+/* DRS and overtake mode badges beside the boost bar */
+#drsBadge, #otmBadge { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .1em; padding: 2px 6px; border-radius: 3px; border: 1px solid var(--line); opacity: .35; }
+#drsBadge.arm { opacity: 1; border-color: #22d36b; color: #22d36b; }
+#drsBadge.open { opacity: 1; background: #22d36b; color: #08130c; border-color: #22d36b; }
+#otmBadge { display: none; }
+#otmBadge.on { display: inline-block; opacity: 1; background: #b04bff; border-color: #b04bff; color: #fff; }
+#aidTag { display: none; margin-top: 3px; white-space: nowrap; }
+#aidTag.drs { display: inline-block; background: #22d36b; color: #08130c; border-color: #22d36b; }
+#aidTag.arm { display: inline-block; color: #22d36b; border-color: #22d36b; }
+#aidTag.otm { display: inline-block; background: #b04bff; color: #fff; border-color: #b04bff; }

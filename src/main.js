@@ -821,6 +821,43 @@ function inGravel(i, d) {
   const a = Math.abs(d), r = relS(i);
   return a > HW + 6.2 && a < HW + WALL - 0.7 && KAP[i] * Math.sign(d) < -0.003 && !(r > PIT.auto - 25 && r < PIT.end + 10);
 }
+// ───────────────────────── DRS and overtake mode ─────────────────────────
+// DRS zones: the two longest straights. Within 1 s of the car ahead at the detection point (60 m before the
+// zone), the rear wing opens through the zone: less drag, higher top speed. Races: from lap 2, dry, no safety
+// car. Practice and qualifying: free use in the zones. Overtake mode (2026 style, automatic): within 1 s of the
+// car ahead on a straight there is extra electric power.
+let drsZones = [];
+function findDrsZones() {
+  const runs = [];
+  let k0 = 0; while (k0 < N && Math.abs(KAP[k0]) < 0.0012) k0++;     // start the scan in a corner so no straight is split
+  let start = -1;
+  for (let k = k0; k <= k0 + N; k++) {
+    const str = k < k0 + N && Math.abs(KAP[k % N]) < 0.0012;
+    if (str && start < 0) start = k;
+    if (!str && start >= 0) { runs.push([start, k]); start = -1; }
+  }
+  drsZones = runs.filter(([a, b]) => b - a > 40).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])).slice(0, 2)
+    .map(([a, b]) => ({ det: idx(a + 6 - Math.round(60 / DS)), s0: idx(a + 6), len: b - a - 24 }));
+}
+const inSpan = (i, a, len) => ((i - a) % N + N) % N < len;
+function gapAheadSec(c) {
+  let g = Infinity;
+  for (const o of cars) if (o !== c && !o.pit && !o.gone && !o.dnf) { const d = relGap(o, c); if (d > 0 && d < g) g = d; }
+  return g * DS / Math.max(c.v, 30);
+}
+function updateAids(c) {
+  if (c.pit || c.dnf || c.isSC) { c.drsOpen = c.otm = false; return; }
+  const i = idx(c.prog), T = timed(), live = state === 'race' && !sc && wx.wet < 0.4 && (T || c.lapCount >= 1);
+  let open = false;
+  for (const z of drsZones) {
+    if (inSpan(i, z.det, 4) && !c.drsChecked) { c.drsChecked = true; c.drsArm = live && (T || gapAheadSec(c) < 1); }
+    if (inSpan(i, z.s0, z.len)) open = live && c.drsArm;
+    else if (inSpan(i, z.s0 + z.len, 20)) { c.drsArm = false; c.drsChecked = false; }
+  }
+  c.drsOpen = open;
+  c.otm = state === 'race' && !T && !sc && Math.abs(KAP[i]) < 0.002 && c.lapCount >= 0 && gapAheadSec(c) < 1;
+}
+
 // The player hits the barrier hard: debris, the car stops, and the race (or the session) is over.
 function crashOut(p, vn) {
   const fx0 = Math.sin(p.th), fz0 = Math.cos(p.th), v = Math.hypot(p.vx, p.vz);
@@ -944,8 +981,8 @@ function updatePlayer(p, dt, live) {
 
   p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
   p.ers = clamp(p.ers + (p.boost ? -0.22 : 0.05) * dt, 0, 1);
-  const top = (p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.finished ? 0.5 : 1);
-  if (thr && !p.finished) vf += Math.max(0, (p.boost ? 34 : 25) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
+  const top = ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);
+  if (thr && !p.finished) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
   if (brk || p.finished && vf > top) {
     if (vf > 0.5) vf = Math.max(0, vf - (28 + 0.3 * vf) * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
@@ -1000,7 +1037,7 @@ function updateAI(c, dt) {
   const i = idx(c.prog);
   const g = clamp(gripOf(c), 0.5, 1.1);
   const lat = 27 * c.skill * c.skill * g, brake = 34 * c.skill * g;
-  let top = (VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.finished ? 0.45 : 1);
+  let top = ((VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.drsOpen ? 1.06 : 1) + (c.otm ? 2.5 : 0)) * (c.finished ? 0.45 : 1);
   if (sc) top = Math.min(top, 62);
   let vt = cornerSpeed(i, lat, brake, top), tow = 0;
   let target = sc ? 0 : clamp(KAP[(i + 6) % N] * 260 + c.lane, -(HW - 1.6), HW - 1.6);
@@ -1137,6 +1174,9 @@ function updateHUD(dt) {
   ledEls.forEach((el, i) => { el.className = i < lit ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''; });
   $('ers').firstElementChild.style.width = (p.ers * 100).toFixed(0) + '%';
   $('ers').className = p.boost ? 'on' : '';
+  $('drsBadge').className = p.drsOpen ? 'open' : p.drsArm ? 'arm' : '';
+  $('otmBadge').className = p.otm ? 'on' : '';
+  const aid = $('aidTag'); aid.className = p.drsOpen ? 'drs' : p.otm ? 'otm' : p.drsArm ? 'arm' : ''; aid.textContent = p.drsOpen ? 'DRS OPEN' : p.otm ? 'OVERTAKE' : p.drsArm ? 'DRS' : '';
   const thrHeld = keys.KeyW || keys.ArrowUp;
   updateAudio(state === 'countdown' ? 0.25 + (thrHeld ? 0.5 : 0) : rpm, thrHeld ? 1 : 0);
   const T = timed();
@@ -1275,7 +1315,7 @@ function startSession() {
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   sessLaps = sess === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
   setWeather();
-  buildGrid(sess); planFailures(); paused = false;
+  buildGrid(sess); planFailures(); findDrsZones(); paused = false;
   scUsed = false; scAt = !timed() && sessLaps >= 3 && Math.random() < 0.35 ? (0.25 + 0.4 * Math.random()) * sessLaps * TRACK_LEN / 62 : Infinity;
   show('menu', false); show('results', false); show('pause', false); show('hud', true); applyTouch(); pitPanel(false); $('pitHint').classList.add('hidden'); prevGap.a = prevGap.b = 0;
   $('sess').textContent = (season ? `ROUND ${season.round + 1}/${TRACKS.length} · ` : '') + SESS[sess].name + (wk.full ? ` · ${wk.i + 1}/${wk.list.length}` : '') + ' · ' + TRACK.name.toUpperCase();
@@ -1572,6 +1612,7 @@ function step(dt) {
       if (pool.length) retire(pool[Math.floor(Math.random() * pool.length)], 'ACCIDENT');
       deploySC();
     }
+    for (const c of cars) updateAids(c);
     for (const c of cars) {
       if (!T && state === 'race' && !c.dnf && !c.pit && c.prog >= c.failAt) retire(c, FAILURES[Math.floor(Math.random() * FAILURES.length)]);
       wearTyres(c, dt);
@@ -1685,4 +1726,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { trackPos, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

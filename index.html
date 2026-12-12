@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=14">
+<link rel="stylesheet" href="./src/style.css?v=17">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -117,7 +117,7 @@
     <div id="clMain">
       <div id="clLeft">
         <div id="tyreCar"><i></i><i></i><i></i><i></i><s id="dmgFW"></s><s id="dmgRW"></s><b id="tyreC">M</b></div>
-        <div id="tyreTxt"><span id="tyreP">100%</span><small id="wxIcon">DRY</small></div>
+        <div id="tyreTxt"><span id="tyreP">100%</span><small id="wxIcon">DRY</small><small id="aidTag"></small></div>
       </div>
       <div id="clMid">
         <div id="gear">N</div>
@@ -131,7 +131,7 @@
         </div>
       </div>
     </div>
-    <div id="ersWrap"><small>BOOST</small><div id="ers"><i></i></div></div>
+    <div id="ersWrap"><small>BOOST</small><div id="ers"><i></i></div><em id="drsBadge">DRS</em><em id="otmBadge">OVERTAKE</em></div>
     <div id="info"></div>
   </div>
   <div id="pitHint" class="hidden"><b id="pitHintArrow">◀</b><div><small>PIT ENTRY</small><span id="pitHintTxt">KEEP LEFT</span></div><em id="pitHintDist">300 m</em></div>
@@ -191,6 +191,10 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=27"></script>
+<script type="module" src="./src/main.js?v=30"></script>
+<script>
+  // keep the car models on the device after the first visit (sw.js)
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+</script>
 </body>
 </html>
