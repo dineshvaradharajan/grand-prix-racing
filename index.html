@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=18">
+<link rel="stylesheet" href="./src/style.css?v=19">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -147,7 +147,18 @@
   <!-- touch controls -->
   <div id="touch" class="hidden">
     <div class="tbar"><button data-act="pause">II</button><button data-act="cam">CAM</button><button data-act="pit">PIT</button></div>
-    <div class="tleft"><button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button></div>
+    <!-- steering wheel: put a thumb on it and turn, like the real thing; it springs back to centre on release -->
+    <div id="wheel" class="tleft"><svg viewBox="-100 -80 200 160" aria-label="Steering wheel">
+      <path class="wGrip" d="M-96 -30 Q-100 -62 -70 -64 L-52 -64 L-44 -40 L-44 46 Q-46 66 -66 70 L-78 70 Q-98 66 -96 40 Z"/>
+      <path class="wGrip" d="M96 -30 Q100 -62 70 -64 L52 -64 L44 -40 L44 46 Q46 66 66 70 L78 70 Q98 66 96 40 Z"/>
+      <path class="wBody" d="M-60 -56 L60 -56 Q70 -56 66 -40 L58 40 Q52 62 30 62 L-30 62 Q-52 62 -58 40 L-66 -40 Q-70 -56 -60 -56 Z"/>
+      <g class="wLeds"><circle cx="-36" cy="-46" r="4.5" fill="#22d36b"/><circle cx="-22" cy="-48" r="4.5" fill="#22d36b"/><circle cx="-8" cy="-49" r="4.5" fill="#ff2a1a"/><circle cx="8" cy="-49" r="4.5" fill="#ff2a1a"/><circle cx="22" cy="-48" r="4.5" fill="#3ab7ff"/><circle cx="36" cy="-46" r="4.5" fill="#3ab7ff"/></g>
+      <rect class="wScreen" x="-30" y="-34" width="60" height="38" rx="4"/>
+      <text id="wGear" x="0" y="-6" text-anchor="middle">N</text>
+      <circle cx="-44" cy="18" r="7" fill="#ffd400"/><circle cx="44" cy="18" r="7" fill="#3ab7ff"/>
+      <circle cx="-26" cy="40" r="6" fill="#e10600"/><circle cx="26" cy="40" r="6" fill="#22d36b"/>
+      <rect x="-12" y="22" width="24" height="10" rx="3" fill="#8a8f98"/>
+    </svg></div>
     <div class="tright"><button data-key="ShiftLeft" class="tboost">BOOST</button><button data-key="ArrowDown" class="tbrake">BRAKE</button><button data-key="ArrowUp" class="tgas">GAS</button></div>
   </div>
 </div>
@@ -191,7 +202,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=32"></script>
+<script type="module" src="./src/main.js?v=34"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

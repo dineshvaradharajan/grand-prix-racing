@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=14';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
-import { buildScenery } from './scenery.js?v=9';
+import { buildScenery } from './scenery.js?v=10';
 import { initMenu } from './menu.js?v=9';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
 import { makePodium } from './podium.js?v=11';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=1';
-import { makeTrackside } from './trackside.js?v=6';
+import { makeTrackside } from './trackside.js?v=8';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
@@ -28,13 +28,21 @@ const TRACK_SCALE = 1.35;
 const DIFFS = [{ n: 'Easy', k: 0.9 }, { n: 'Medium', k: 0.955 }, { n: 'Hard', k: 1.0 }];
 // Phones and tablets start on Low graphics: High (2x resolution, 4096 shadows, MSAA) runs them out of memory.
 const PHONE = matchMedia('(pointer: coarse)').matches;
-// Phones load every car model with slimmed textures. If the last visit died while car models were loading,
-// fall back to just the player's own model (?allcars / ?onecar force either way).
+// Phones load every car model with slimmed textures. If two visits in a row died while car models were loading,
+// fall back to just the player's own model for three days, then try all of them again (?allcars / ?onecar force
+// either way). One unfinished load is not enough: leaving or reloading the page mid-load looks the same as a crash.
 const Q = new URLSearchParams(location.search);
 const ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
-if (PHONE && /car model/.test(window.prevBoot || '')) ls('gp-onecar', '1');   // remembered, so it doesn't crash every other visit
-if (Q.has('allcars')) ls('gp-onecar', null);
-const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || ls('gp-onecar') === '1');
+ls('gp-onecar', null);                                       // the old, permanent version of this switch
+const lowMem = (() => {
+  let [n, at] = (ls('gp-loadfail') || '0:0').split(':').map(Number);
+  if (Date.now() - at > 3 * 864e5) n = 0;                     // old failures expire
+  if (PHONE && /car model/.test(window.prevBoot || '')) { n++; at = Date.now(); }
+  if (Q.has('allcars')) n = 0;
+  ls('gp-loadfail', n ? `${n}:${at}` : null);
+  return n >= 2;
+})();
+const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
   gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
@@ -423,9 +431,10 @@ function buildWorld() {
   }
 
   // trackside boards
-  buildScenery({ PX, PZ, TX, TZ, LX, LZ, KAP, LD, N, DS, HW, WALL, KERB, PIT, VMAX, track: TRACK, ribbon, canvasTex, noise, idx, add, world });
+  const stands = [];
+  buildScenery({ PX, PZ, TX, TZ, LX, LZ, KAP, LD, N, DS, HW, WALL, KERB, PIT, VMAX, track: TRACK, ribbon, canvasTex, noise, idx, add, world, stands });
   // advertising, marshal posts and spectators (trackside.js)
-  trackside = makeTrackside({ PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track: TRACK, canvasTex, idx, world }, PHONE || opts.gfx === 0);
+  trackside = makeTrackside({ PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track: TRACK, canvasTex, idx, world, stands }, PHONE || opts.gfx === 0);
   const gc = new THREE.Color(TRACK.ground); groundRGB = [gc.r * 1.15, gc.g * 1.1, gc.b];
   fx.clear();
 }
@@ -933,6 +942,7 @@ function updatePlayer(p, dt, live) {
   let thr = live && (keys.KeyW || keys.ArrowUp) ? 1 : 0;
   let brkIn = live && (keys.KeyS || keys.ArrowDown || keys.Space) ? 1 : 0;
   let sIn = live ? ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) : 0;
+  if (live && wheelIn) sIn = wheelIn;                                  // on-screen steering wheel (analogue)
   if (live && !p.finished) {
     if (A.brake && p.v > cornerSpeed(p.ti, 22 * grip, 26 * grip, 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
     if (A.steer && p.v > 4) {                                                                            // steering assist: nudge towards the racing line
@@ -1162,6 +1172,7 @@ function updateHUD(dt) {
   const lit = Math.round(clamp((rpm - 0.35) / 0.6, 0, 1) * 15);
   leds.classList.toggle('flash', rpm > 0.96 && gear < 8 && Math.floor(performance.now() / 70) % 2 === 0);
   ledEls.forEach((el, i) => { el.className = i < lit ? (i < 5 ? 'g' : i < 10 ? 'r' : 'b') : ''; });
+  if (touchOn()) { $('wGear').textContent = $('gear').textContent; wLeds.forEach((el, i) => el.classList.toggle('on', i < Math.round(lit / 2.5))); }
   $('ers').firstElementChild.style.width = (p.ers * 100).toFixed(0) + '%';
   $('ers').className = p.boost ? 'on' : '';
   $('drsBadge').className = p.drsOpen ? 'open' : p.drsArm ? 'arm' : '';
@@ -1274,6 +1285,24 @@ addEventListener('keydown', e => {
 // ───────────────────────── touch controls ─────────────────────────
 const touchOn = () => opts.touch === 1 || (opts.touch === 0 && matchMedia('(pointer: coarse)').matches);
 function applyTouch() { $('touch').classList.toggle('hidden', !touchOn()); $('hud').classList.toggle('touch', touchOn()); }
+// On-screen steering wheel: the angle the thumb turns it through (about the wheel's centre) steers the car,
+// full lock at 110 degrees either way. Let go and it springs back to straight.
+let wheelIn = 0;
+const wLeds = [...document.querySelectorAll('#wheel .wLeds circle')];
+{
+  const W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110;
+  let id = null, a0 = 0, rot = 0, base = 0;
+  const ang = e => { const r = W.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+  const set = d => { rot = clamp(d, -LOCK, LOCK); svg.style.transform = `rotate(${rot}deg)`; wheelIn = -rot / LOCK; };
+  W.addEventListener('pointerdown', e => { e.preventDefault(); try { W.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ } id = e.pointerId; a0 = ang(e); base = rot; W.classList.add('held'); });
+  W.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    let d = ang(e) - a0; d = ((d + 540) % 360) - 180;          // shortest way round
+    set(base + d);
+  });
+  const end = e => { if (e.pointerId !== id) return; id = null; W.classList.remove('held'); set(0); };
+  W.addEventListener('pointerup', end); W.addEventListener('pointercancel', end); W.addEventListener('lostpointercapture', end);
+}
 for (const b of $('touch').querySelectorAll('button')) {
   const k = b.dataset.key, act = b.dataset.act;
   const up = e => { e.preventDefault(); b.classList.remove('down'); if (k) keys[k] = false; };
@@ -1705,6 +1734,7 @@ if (!Q.has('nointro')) { show('menu', false); intro.start(() => show('menu', tru
 // Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
 function onModel(team, done, total) {
   boot(`car model ${team.id} ${team.glb ? 'loaded' : 'failed'} (${done}/${total})`);
+  if (done >= total && !ONE_MODEL) ls('gp-loadfail', null);   // a full load of every car clears any earlier failure
   const swap = sc && sc.car.team === team ? [...cars, sc.car] : cars;
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);

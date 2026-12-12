@@ -200,8 +200,17 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #touch button.down { background: rgba(255, 255, 255, .55); color: var(--ink); }
 .tbar { position: absolute; right: 18px; top: 200px; display: flex; flex-direction: column; gap: 8px; }
 .tbar button { width: 56px; height: 44px; font-size: 13px; }
-.tleft { position: absolute; left: 18px; bottom: 22px; display: flex; gap: 14px; }
-.tleft button { width: 92px; height: 92px; font-size: 34px; }
+.tleft { position: absolute; left: 14px; bottom: 14px; }
+#wheel { width: 210px; height: 168px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+#wheel svg { width: 100%; height: 100%; overflow: visible; transition: transform .18s ease-out; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5)); }
+#wheel.held svg { transition: none; }
+#wheel .wGrip { fill: #1b1d22; stroke: rgba(255, 255, 255, .35); stroke-width: 2; }
+#wheel .wBody { fill: #2a2e36; stroke: rgba(255, 255, 255, .25); stroke-width: 1.5; }
+#wheel .wScreen { fill: #06080b; stroke: #444a55; }
+#wheel #wGear { fill: #fff; font: italic 800 26px "Arial Narrow", Arial, sans-serif; }
+#wheel .wLeds circle { opacity: .25; } #wheel .wLeds circle.on { opacity: 1; }
+#wheel { opacity: .9; }
+@media (max-height: 520px) { #wheel { width: 176px; height: 141px; } }
 .tright { position: absolute; right: 18px; bottom: 22px; display: flex; gap: 12px; align-items: flex-end; }
 .tright button { width: 88px; height: 110px; font-size: 15px; }
 .tright .tboost { width: 66px; height: 66px; font-size: 11px; border-color: #3ab7ff; }

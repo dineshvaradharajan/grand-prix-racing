@@ -192,6 +192,7 @@ export function buildScenery(T) {
     });
     const crowdMat = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
     const frame = new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.8 }), dark = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.7 });
+    const GAP = 1.6;                                        // just behind the fence
     const stand = (i, side, len) => {
       const g = new THREE.Group(); world.add(g);
       const deep = 14, high = 10;
@@ -206,17 +207,19 @@ export function buildScenery(T) {
       }
       // local +z faces the track; the stand rises away from it
       const corners = [];
-      for (const a of [-len / 2, len / 2]) for (const dd of [B + 3, B + 3 + deep]) corners.push(at(i, side * dd).addScaledVector(new THREE.Vector3(TX[i], 0, TZ[i]), a));
+      for (const a of [-len / 2, len / 2]) for (const dd of [B + GAP, B + GAP + deep]) corners.push(at(i, side * dd).addScaledVector(new THREE.Vector3(TX[i], 0, TZ[i]), a));
       if (!clear(corners)) { world.remove(g); return; }
-      const p = at(i, side * (B + 3)); g.position.copy(p);
+      const p = at(i, side * (B + GAP)); g.position.copy(p);
       g.rotation.y = Math.atan2(-side * LX[i], -side * LZ[i]);
+      g.updateMatrixWorld(true);
+      if (T.stands) T.stands.push({ g, len, deep, high, i, side });          // trackside.js fills the seats with fans
     };
     const other = -PIT.side;
     for (let s = -110; s <= 40; s += 24) if (straight(s, 12)) stand(idx(s), other, 66);
     // more stands at the outside of the slowest corners
     const slow = [];
     for (let i = 0; i < N; i++) if (v[i] < v[(i + N - 1) % N] && v[i] <= v[(i + 1) % N] && v[i] < 40 && !inPit(i)) slow.push(i);
-    for (const i of slow.slice(0, 4)) {
+    for (const i of slow.slice(0, 7)) {
       const side = KAP[i] > 0 ? -1 : 1;
       for (const off of [-14, 14]) { const j = idx(i + off); stand(j, side, 40); }
     }
