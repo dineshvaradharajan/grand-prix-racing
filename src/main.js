@@ -581,10 +581,36 @@ function cyclePit() {
   p.pitReq = p.pitReq >= COMPS.length - 1 ? -1 : p.pitReq + 1; p.wantPit = p.pitReq >= 0;
   showMsg(p.wantPit ? `PIT REQUEST · ${COMPS[p.pitReq].n.toUpperCase()}` : 'PIT CANCELLED', 1.2);
 }
+// Team radio for each kind of penalty: [engineer, driver] pairs, one picked at random.
+const PEN_RADIO = {
+  'TRACK LIMITS': [["That's five seconds for track limits. Keep it inside the white lines.", 'Copy. The kerbs are so tempting.'],
+    ['Penalty for track limits, five seconds. We have to stay inside now.', 'Understood.']],
+  'CAUSING A COLLISION': [['Five second penalty for causing a collision. Keep it clean.', 'What? They braked early!'],
+    ['The stewards have given us five seconds for the contact.', "That's harsh. I was alongside."]],
+  'PASSING THE SAFETY CAR': [['Five seconds for passing the safety car. Stay behind it until the line.', 'Sorry, I misjudged it.']],
+  'OVERTAKING UNDER SAFETY CAR': [["That's a five second penalty, overtaking under the safety car. Hold position until the green flag.", 'Copy. I thought they were slowing for the pits.'],
+    ['Five seconds for passing under the safety car. No more overtaking until the restart.', 'Understood, sorry.']],
+  'OVERTAKING UNDER YELLOW': [['Penalty, five seconds. You overtook under yellow flags.', "I didn't see the flag!"],
+    ['Five seconds for overtaking under yellow. Lift in the yellow zones.', 'Copy.']],
+  'IGNORING BLUE FLAGS': [["Five seconds for ignoring blue flags. When you see blue, let them through.", 'They were too far back to move over!'],
+    ['The stewards have given us five seconds for blue flags. Let the leaders past.', 'Copy, copy.']],
+};
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const surname = c => (c.driver && c.driver.last) || c.name;
 function penalise(sec, why, c = player) {
-  if (!c.isPlayer) { c.pen += sec; c.lastPen = raceT; showMsg(`${c.code || c.name} · ${sec}s PENALTY · ${why}`, 2.4); return; }
+  if (!c.isPlayer) {
+    c.pen += sec; c.lastPen = raceT; showMsg(`${c.code || c.name} · ${sec}s PENALTY · ${why}`, 2.4);
+    // tell the player when it matters: a car within a few places of us
+    const ord = order(), me = ord.indexOf(player), them = ord.indexOf(c);
+    if (!player.dnf && Math.abs(me - them) <= 3) {
+      const gap = Math.abs(relGap(c, player) * DS / Math.max(c.v, 30)).toFixed(1), ahead = them < me;
+      say('penAI', [['ENG', `${surname(c)} has a ${sec} second penalty for ${why.toLowerCase()}. P${them + 1}, ${gap} seconds ${ahead ? 'ahead. Stay within five and that place is ours' : 'behind. Just keep them behind'}.`], ['DRV', ahead ? 'Copy, pushing.' : 'Copy.']], { prio: 2, cool: 6 });
+    }
+    return;
+  }
   player.pen += sec; player.lastPen = raceT; showMsg(`${sec}s PENALTY · ${why}`, 2.6, true);
-  say('pen', [['ENG', `We have a ${sec} second penalty for ${why.toLowerCase()}. It's added at the end, keep pushing.`]], { prio: 2, cool: 4 });
+  const [eng, drv] = PEN_RADIO[why] ? pick(PEN_RADIO[why]) : [`We have a ${sec} second penalty for ${why.toLowerCase()}.`, 'Copy.'];
+  say('pen', [['ENG', `${eng} It's added at the end${player.pen > sec ? `, that's ${player.pen} seconds in total` : ''}.`], ['DRV', drv]], { prio: 2, cool: 4 });
 }
 // ───────────────────────── damage ─────────────────────────
 // Front wing, rear wing and floor, 0–1 each. Damage costs grip (see gripOf); wings are replaced at a pit stop, the floor is not.
@@ -791,7 +817,7 @@ function wearTyres(c, dt) {
 }
 
 // ───────────────────────── safety car ─────────────────────────
-function deploySC() {
+function deploySC(quiet = false) {
   if (sc || scUsed || timed() || state !== 'race') return;
   const lead = order()[0];
   if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;   // never on the final lap
@@ -799,6 +825,7 @@ function deploySC() {
   const car = newCar(SC_TEAM, lead.prog + 30, 0, false, 1);
   car.isSC = true; car.v = 45;
   sc = { car, dist: 0, ending: false, ahead: relGap(car, player) > 0 };
+  if (quiet) return;
   showMsg('SAFETY CAR', 2.6, true);
   say('sc', [['ENG', 'Safety car, safety car. No overtaking, keep the tyres warm.']], { prio: 3, cool: 5 });
 }
@@ -820,12 +847,18 @@ function redFlag(why) {
     box.appendChild(b);
   });
   show('redFlag', true); showMsg('RED FLAG', 3, true);
-  say('red', [['ENG', 'Red flag, red flag. The race is stopped. Come into the pit lane, we can change tyres.']], { prio: 3, cool: 5 });
+  const left = Math.max(1, sessLaps - player.lapCount - 1), rec = wx.wet > 0.5 ? 3 : left >= 15 ? 2 : left >= 6 ? 1 : 0;
+  red.rec = rec;
+  radio.clear();                                            // the red flag call replaces any chatter
+  say('red', [['ENG', 'Red flag, red flag. The race is stopped. Slow down and come into the pit lane.'], ['DRV', 'Copy. Is everyone OK?'],
+    ['ENG', `${why ? why.split(' ').pop() + ' is out of the car and OK.' : 'The driver is out of the car and OK.'} It was a heavy hit, they need to repair the barrier.`]], { prio: 3, cool: 5 });
+  say('redTyre', [['ENG', `We can change tyres for free. ${left} laps to go after the restart, we suggest the ${COMPS[rec].n}.`], ['DRV', pick(['Sounds good.', 'Whatever is fastest.', 'Copy. Fresh tyres, nice.'])]], { prio: 2, cool: 5 });
 }
 function updateRed(dt) {
   red.t += dt;
-  const left = Math.max(0, 20 - red.t);
+  const left = Math.max(0, 30 - red.t);
   $('rfTime').textContent = left > 0 ? `Restart in ${Math.ceil(left)} s` : '';
+  if (red.t > 19 && !red.mid) { red.mid = true; say('redMid', [['ENG', 'Barrier repairs are almost done. The restart will be behind the safety car, no standing start.'], ['DRV', 'Copy.']], { prio: 2, cool: 5 }); }
   if (left <= 0) endRed();
 }
 function endRed() {
@@ -836,8 +869,10 @@ function endRed() {
     if (c.dnf) { c.gone = true; c.mesh.visible = false; continue; }
     if (!c.isPlayer && c.tyre.wear > 0.3) c.tyre = { comp: wx.wet > 0.5 ? 3 : c.tyre.comp === 0 ? 1 : c.tyre.comp, wear: 0 };
   }
+  const comp = p.tyre.comp;
   red = null; show('redFlag', false);
-  scUsed = false; deploySC();
+  scUsed = false; deploySC(true);
+  say('redGo', [['ENG', `We're going again. Restart behind the safety car, ${COMPS[comp].n} tyres on. Get some heat in them, they'll be cold.`], ['DRV', pick(["Let's go.", 'Copy. Ready.', 'Understood. Time to fight back.'])]], { prio: 3, cool: 5 });
   showMsg('RESTART · SAFETY CAR', 2.6, true);
 }
 $('rfGo').onclick = () => endRed();
@@ -1133,6 +1168,9 @@ function carFlags(dt) {
     } else c.noPass = c.npAhead = null;
     if (c.isPlayer && state === 'race') {
       c.blueT = c.flag === 'blue' ? (c.blueT || 0) + dt : 0;
+      if (c.blueT > 5 && c.blueBy) say('blue', [['ENG', `Blue flags. ${surname(c.blueBy)} is a lap ahead, let them through or it's a penalty.`]], { prio: 2, cool: 30 });
+      if (c.flag === 'yellow' && !c.wasYellow) say('yellow', [['ENG', pick(['Yellow flag ahead, car stopped. Lift, no overtaking.', 'Yellow, yellow. There is a car in the barrier. Careful.', 'Double waved yellows ahead. Be ready to slow down.'])]], { prio: 2, cool: 25 });
+      c.wasYellow = c.flag === 'yellow';
       if (c.blueT > 14) { c.blueT = 0; penalise(5, 'IGNORING BLUE FLAGS'); }
     }
   }
