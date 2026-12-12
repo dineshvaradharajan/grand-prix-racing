@@ -596,8 +596,50 @@ const PEN_RADIO = {
     ['The stewards have given us five seconds for blue flags. Let the leaders past.', 'Copy, copy.']],
 };
 const pick = a => a[Math.floor(Math.random() * a.length)];
+// ── penalty points and grid penalties
+// Every time penalty also puts points on the driver's licence (kept between visits). After a sprint or race the
+// stewards hand out grid penalties for the next race start: an unserved time penalty (retired with it), three
+// or more penalties in one race, a new power unit after an engine failure, and 12 licence points (that would be
+// a race ban; here it means the back of the grid, and the points are wiped).
+const LIC_PTS = { 'OVERTAKING UNDER YELLOW': 3, 'CAUSING A COLLISION': 2, 'OVERTAKING UNDER SAFETY CAR': 2, 'PASSING THE SAFETY CAR': 2, 'IGNORING BLUE FLAGS': 1, 'TRACK LIMITS': 1 };
+const licence = (() => { try { return JSON.parse(ls('gp-licence') || '{}'); } catch (e) { return {}; } })();
+const saveLicence = () => ls('gp-licence', JSON.stringify(licence));
+const gridPen = {};            // entry id → { places, why: [] }, waiting for the next race start
+let gridApplied = [];          // what was applied to the coming grid: { e, places, why, from, to }
+function addGridPen(c, places, why) {
+  const g = gridPen[c.entry.id] || (gridPen[c.entry.id] = { places: 0, why: [] });
+  g.places = Math.min(99, g.places + places); g.why.push(why);
+}
+function stewards() {                                   // after a sprint or race: decide the grid penalties
+  const notes = [];
+  for (const c of cars) {
+    if (c.isSC || !c.entry) continue;
+    const add = (n, why) => { addGridPen(c, n, why); notes.push({ c, n, why }); };
+    if (c.dnf && c.pen > 0) add(3, 'UNSERVED TIME PENALTY');
+    if ((c.penCount || 0) >= 3) add(5, 'REPEATED OFFENCES');
+    if (c.dnf && /ENGINE|POWER UNIT/.test(c.why)) add(10, 'NEW POWER UNIT');
+    if ((licence[c.entry.id] || 0) >= 12) { add(99, '12 PENALTY POINTS'); licence[c.entry.id] = 0; }
+  }
+  saveLicence();
+  return notes;
+}
+function applyGridPens() {                              // before the sprint or race start: move the penalised cars back
+  gridApplied = [];
+  if (!wk || !Object.keys(gridPen).length) return;
+  const list = Object.entries(gridPen).sort((a, b) => a[1].places - b[1].places);
+  for (const [id, g] of list) {
+    const e = wk.grid.find(x => x.id === id); if (!e) continue;
+    const from = wk.grid.indexOf(e); wk.grid.splice(from, 1);
+    const to = Math.min(wk.grid.length, from + g.places); wk.grid.splice(to, 0, e);
+    gridApplied.push({ e, places: g.places, why: g.why.join(', '), from: from + 1, to: to + 1 });
+    delete gridPen[id];
+  }
+}
 const surname = c => (c.driver && c.driver.last) || c.name;
 function penalise(sec, why, c = player) {
+  const lp = LIC_PTS[why] || 0;
+  c.penCount = (c.penCount || 0) + 1;
+  if (c.entry && lp) { licence[c.entry.id] = (licence[c.entry.id] || 0) + lp; saveLicence(); }
   if (!c.isPlayer) {
     c.pen += sec; c.lastPen = raceT; showMsg(`${c.code || c.name} · ${sec}s PENALTY · ${why}`, 2.4);
     // tell the player when it matters: a car within a few places of us
@@ -608,9 +650,12 @@ function penalise(sec, why, c = player) {
     }
     return;
   }
-  player.pen += sec; player.lastPen = raceT; showMsg(`${sec}s PENALTY · ${why}`, 2.6, true);
+  player.pen += sec; player.lastPen = raceT; showMsg(`${sec}s PENALTY · ${why}${lp ? ` · +${lp} PT${lp > 1 ? 'S' : ''}` : ''}`, 2.6, true);
   const [eng, drv] = PEN_RADIO[why] ? pick(PEN_RADIO[why]) : [`We have a ${sec} second penalty for ${why.toLowerCase()}.`, 'Copy.'];
-  say('pen', [['ENG', `${eng} It's added at the end${player.pen > sec ? `, that's ${player.pen} seconds in total` : ''}.`], ['DRV', drv]], { prio: 2, cool: 4 });
+  const tot = licence[player.entry.id] || 0;
+  const licTxt = lp ? ` And ${lp} penalty point${lp > 1 ? 's' : ''} on the licence, ${tot} in total.${tot >= 12 ? ' That is twelve, we will start from the back next race.' : tot >= 9 ? ' Careful, twelve means the back of the grid.' : ''}` : '';
+  const third = player.penCount === 3 ? ' That is three penalties today, the stewards will give us a grid penalty for the next race.' : '';
+  say('pen', [['ENG', `${eng} It's added at the end${player.pen > sec ? `, that's ${player.pen} seconds in total` : ''}.${licTxt}${third}`], ['DRV', drv]], { prio: 2, cool: 4 });
 }
 // ───────────────────────── damage ─────────────────────────
 // Front wing, rear wing and floor, 0–1 each. Damage costs grip (see gripOf); wings are replaced at a pit stop, the floor is not.
@@ -1488,6 +1533,7 @@ function startSeason() {
 function startSession() {
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   sessLaps = sess === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
+  if (!sessDur) applyGridPens();
   setWeather();
   buildGrid(sess); planFailures(); findDrsZones(); paused = false;
   red = null; redUsed = false; show('redFlag', false);
@@ -1613,6 +1659,13 @@ function showResults() {
       }
       return `<tr class="${c.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${c.css}"></i>${fullName(c.driver)} <small class="tm">${c.team.name}</small></td><td>${mid}</td><td>${t}</td></tr>`;
     }).join('') + `<tr><td></td><td colspan="2">Your best lap</td><td>${player.best ? fmt(player.best) : '–'}</td></tr>`;
+    if (!T) {
+      const notes = stewards(), myLic = licence[player.entry.id] || 0;
+      html += `<tr class="head"><td colspan="4">STEWARDS' DECISIONS</td></tr>`
+        + (notes.length ? notes.map(({ c, n, why }) => `<tr class="${c.isPlayer ? 'me' : ''}"><td></td><td><i style="background:${c.css}"></i>${fullName(c.driver)}</td><td>${why}</td><td>${n >= 99 ? 'BACK OF GRID' : `+${n} PLACES`}</td></tr>`).join('')
+          : `<tr><td></td><td colspan="3">No grid penalties</td></tr>`)
+        + `<tr class="me"><td></td><td colspan="2">Your licence: penalty points (12 = back of the grid)</td><td>${myLic} / 12</td></tr>`;
+    }
     if (season && last) {
       for (const e of ENTRIES) season.pts[e.id] = (season.pts[e.id] || 0) + (wk.pts[e.id] || 0);
       const final = season.round === TRACKS.length - 1, me = myEntry();
@@ -1656,9 +1709,16 @@ function showBrief() {
     ? `${Math.floor(S.timed / 60)}:${String(S.timed % 60).padStart(2, '0')} on track. Your fastest lap counts` + (s === 'quali' ? ' and sets the grid for the sprint and the race.' : '. Learn the track and try the tyres.')
     : `${laps} lap${laps > 1 ? 's' : ''}. Points for the top ${PTS[s].length}` + (wk.full ? ', starting from your qualifying position.' : '.');
   const info = [['WEATHER', WEATHERS[opts.weather], ['Dry all session', 'Rain may come and go', 'Wet track, rain expected'][opts.weather]]];
-  if (!S.timed) { const g = wk.grid.indexOf(me) + 1; info.push(['GRID', g ? 'P' + g : '–', g === 1 ? 'Pole position' : `of ${wk.grid.length} cars`]); }
+  if (!S.timed) {
+    applyGridPens();
+    const g = wk.grid.indexOf(me) + 1, mine = gridApplied.find(a => a.e === me);
+    info.push(['GRID', g ? 'P' + g : '–', mine ? `${mine.places >= 99 ? 'Back of the grid' : mine.places + '-place penalty'} (${mine.why.toLowerCase()})` : g === 1 ? 'Pole position' : `of ${wk.grid.length} cars`]);
+    const others = gridApplied.filter(a => a.e !== me);
+    if (others.length) info.push(['GRID PENALTIES', String(others.length), others.map(a => `${driverOf(a.e.team, a.e.k).code} P${a.from}→P${a.to}`).join(' · ')]);
+  }
   else info.push(['TRACK TIME', `${Math.floor(S.timed / 60)}:${String(S.timed % 60).padStart(2, '0')}`, 'Fastest lap counts']);
   if (wk.last) info.push(['LAST SESSION', wk.last.dnf ? 'DNF' : 'P' + wk.last.pos, wk.last.name + (wk.last.best ? ' · best ' + fmt(wk.last.best) : '')]);
+  info.push(['LICENCE', `${licence[me.id] || 0} / 12`, 'Penalty points']);
   if (wk.full) info.push(['POINTS', String(wk.pts[me.id] || 0), season ? `${season.pts[me.id] || 0} in the championship` : 'this weekend']);
   $('brInfo').innerHTML = info.map(([k, v, n]) => `<div><small>${k}</small><b>${v}</b><span>${n}</span></div>`).join('');
   brTyre = recTyreFor(s);
@@ -1906,4 +1966,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
