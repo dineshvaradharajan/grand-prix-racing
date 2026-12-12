@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=15';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=9';
+import { initMenu } from './menu.js?v=10';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
 import { makePodium } from './podium.js?v=11';
@@ -489,6 +489,8 @@ let qs = null;
 let season = null;                              // championship across all circuits
 let sc = null, scAt = Infinity, scUsed = false; // safety car
 let red = null, redUsed = false;                  // red flag
+let vsc = null, vscN = 0;                          // virtual safety car: everyone slows to VSC_V, no overtaking
+const VSC_V = 50;                                  // ~180 km/h top speed under the VSC
 const timed = () => !!SESS[sess].timed;
 
 function newWeekend(full) {
@@ -634,6 +636,8 @@ const PEN_RADIO = {
     ['Five seconds for overtaking under yellow. Lift in the yellow zones.', 'Copy.']],
   'PIT LANE SPEEDING': [["Five second penalty, speeding in the pit lane. Limiter on before the white line next time.", 'Copy. I hit the button late.'],
     ['Speeding in the pit lane, five seconds. The limiter has to be on all the way to the exit line.', 'Ugh. Understood.']],
+  'VSC SPEEDING': [['Five seconds, too fast under the virtual safety car. Keep to the delta.', 'I thought it was ending!']],
+  'OVERTAKING UNDER VSC': [['Five second penalty for overtaking under the VSC. No passing until green.', 'Copy, sorry.']],
   'IGNORING BLUE FLAGS': [["Five seconds for ignoring blue flags. When you see blue, let them through.", 'They were too far back to move over!'],
     ['The stewards have given us five seconds for blue flags. Let the leaders past.', 'Copy, copy.']],
 };
@@ -643,7 +647,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 // stewards hand out grid penalties for the next race start: an unserved time penalty (retired with it), three
 // or more penalties in one race, a new power unit after an engine failure, and 12 licence points (that would be
 // a race ban; here it means the back of the grid, and the points are wiped).
-const LIC_PTS = { 'PIT LANE SPEEDING': 0, 'OVERTAKING UNDER YELLOW': 3, 'CAUSING A COLLISION': 2, 'OVERTAKING UNDER SAFETY CAR': 2, 'PASSING THE SAFETY CAR': 2, 'IGNORING BLUE FLAGS': 1, 'TRACK LIMITS': 1 };
+const LIC_PTS = { 'VSC SPEEDING': 2, 'OVERTAKING UNDER VSC': 2, 'PIT LANE SPEEDING': 0, 'OVERTAKING UNDER YELLOW': 3, 'CAUSING A COLLISION': 2, 'OVERTAKING UNDER SAFETY CAR': 2, 'PASSING THE SAFETY CAR': 2, 'IGNORING BLUE FLAGS': 1, 'TRACK LIMITS': 1 };
 const licence = (() => { try { return JSON.parse(ls('gp-licence') || '{}'); } catch (e) { return {}; } })();
 const saveLicence = () => ls('gp-licence', JSON.stringify(licence));
 const gridPen = {};            // entry id → { places, why: [] }, waiting for the next race start
@@ -750,8 +754,10 @@ function recTyre(c) {
   if (wx.wet > 0.45 || wx.target > 0.6) return 3;
   if (timed()) return 0;
   const left = (sessLaps - c.lapCount - 1) / Math.max(1, sessLaps);
-  return left > 0.55 ? 2 : left > 0.25 ? 1 : 0;
+  const k = left > 0.55 ? 2 : left > 0.25 ? 1 : 0;
+  return needsSecond(c) && k === c.tyre.comp ? (k === 2 ? 1 : k === 1 ? (left > 0.35 ? 2 : 0) : 1) : k;   // a second compound if we still need one
 }
+const mustStop = p => needsSecond(p) && sessLaps - p.lapCount - 1 <= Math.max(2, Math.round(sessLaps * 0.3));
 // comp = null: the player drove in without choosing; the tyre is picked in the box.
 function enterPit(c, comp) {
   const s = relS(c.prog);
@@ -918,14 +924,20 @@ function inPitEntry(c) {
   return s > PIT.auto - 12 && s < PIT.in - 12 && c.d * PIT.side > HW + 0.6;
 }
 // Should an AI car stop this time round? Worn tyres, or the wrong tyres for the conditions.
+// Two different dry compounds in a dry race, unless wets were used. Applies in the race (not the sprint), 5+ laps.
+const twoCompRule = () => sess === 'race' && !timed() && sessLaps >= 5;
+const usedDry = c => { const u = c.used || new Set(); return [0, 1, 2].filter(k => u.has(k)).length; };
+const needsSecond = c => twoCompRule() && !(c.used && c.used.has(3)) && usedDry(c) < 2;
 function aiPitChoice(c) {
   const left = sessLaps - c.lapCount - 1, wet = wx.wet > 0.45, onWets = c.tyre.comp === 3;
   if (left < 1) return -1;
   if (wet && !onWets && wx.target > 0.5) return 3;
   if (c.dmg.fw > 0.35 || c.dmg.rw > 0.5) return wet ? 3 : left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0;
   if (!wet && onWets && wx.wet < 0.25 && wx.target < 0.5) return left > sessLaps / 2 ? 1 : 0;
-  const worn = c.tyre.wear > (sc ? 0.45 : 0.72);
-  return worn && !onWets ? (left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0) : worn ? 3 : -1;
+  const worn = c.tyre.wear > (sc || vsc ? 0.45 : 0.72);
+  const other = k => needsSecond(c) && k === c.tyre.comp ? (k === 2 ? 1 : k === 1 ? (left > sessLaps / 3 ? 2 : 0) : 1) : k;
+  if (!worn && !wet && needsSecond(c) && left <= Math.max(2, Math.round(sessLaps * 0.3))) return other(left > sessLaps / 3 ? 2 : 1);   // must stop
+  return worn && !onWets ? other(left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0) : worn ? 3 : -1;
 }
 // ───────────────────────── tyre temperatures ─────────────────────────
 // Four tyres, front-left, front-right, rear-left, rear-right. Each one heats from rolling, cornering (the outside
@@ -957,12 +969,31 @@ function tempGrip(c) {
 const avgTemp = c => { const T = temps(c); return (T[0] + T[1] + T[2] + T[3]) / 4; };
 // Tyre wear: COMPS.rate = 1 means worn out after one race distance; wets on a dry track and locked wheels eat them faster.
 function wearTyres(c, dt) {
-  const k = COMPS[c.tyre.comp], dist = Math.max(3, opts.laps) * TRACK_LEN;
+  const k = COMPS[c.tyre.comp], dist = clamp(raceLaps(), 3, 22) * TRACK_LEN;   // in long races a soft lasts ~14 laps, a hard ~29
   const f = (c.tyre.comp === 3 ? 1 + 2.5 * (1 - wx.wet) : 1) * (c.lock ? 4 : 1) * (1 + 0.03 * Math.max(0, avgTemp(c) - TWIN[c.tyre.comp].hi));   // overheating eats them
   c.tyre.wear = Math.min(1, c.tyre.wear + k.rate * f * Math.abs(c.v) * dt / dist);
 }
 
 // ───────────────────────── safety car ─────────────────────────
+function deployVSC() {
+  if (vsc || sc || red || vscN >= 2 || timed() || state !== 'race') return;
+  const lead = order()[0];
+  if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;
+  vscN++; vsc = { t: 0, end: 22 + Math.random() * 20, ending: false };
+  say('vsc', [['ENG', 'VSC, VSC. Virtual safety car. Slow down, stay above the delta, no overtaking.'], ['DRV', 'Copy.']], { prio: 3, cool: 5 });
+}
+function updateVSC(dt) {
+  vsc.t += dt;
+  if (!vsc.ending && vsc.t > vsc.end - 8) { vsc.ending = true; say('vscEnd', [['ENG', 'VSC ending. Be ready, green flag any moment.']], { prio: 2, cool: 4 }); }
+  if (vsc.t > vsc.end) { vsc = null; say('green', [['ENG', 'Green flag! Go, go!']], { prio: 2, cool: 5 }); return; }
+  // the player keeps to the VSC delta: too fast for too long is a penalty
+  const p = player;
+  if (!p.pit && !p.finished && !p.dnf) {
+    p.vscOver = p.v > VSC_V + 3 ? (p.vscOver || 0) + dt : Math.max(0, (p.vscOver || 0) - dt * 0.5);
+    if (p.vscOver > 1.2 && !p.vscWarn) { p.vscWarn = true; say('vscDelta', [['ENG', 'Slow down! You are below the VSC delta.']], { prio: 3, cool: 3 }); }
+    if (p.vscOver > 4) { p.vscOver = -6; penalise(5, 'VSC SPEEDING'); }
+  }
+}
 function deploySC(quiet = false) {
   if (sc || scUsed || timed() || state !== 'race') return;
   const lead = order()[0];
@@ -1049,6 +1080,8 @@ function raceRadio(dt) {
 // on each new lap: last-lap call, or a gap report every other lap
 function lapRadio() {
   const p = player, ord = order(), i = ord.indexOf(p), v = 62;
+  if (p.lapCount === 1 && needsSecond(p)) say('twoComp', [['ENG', 'Reminder: dry race, we have to use two different compounds. At least one stop.']], { prio: 1, cool: 999 });
+  if (mustStop(p) && !p.pit) say('mustStop', [['ENG', `Box this lap, box this lap. We still need a second compound or we are disqualified. ${COMPS[recTyre(p)].n} tyres are ready.`], ['DRV', 'Copy, boxing.']], { prio: 3, cool: 60 });
   if (p.lapCount === sessLaps - 1) { say('final', [['ENG', i === 0 ? "Last lap and you're leading. Bring it home!" : `Last lap. P${i + 1}, give it everything.`]], { prio: 2 }); return; }
   if (p.lapCount % 2) return;
   const a = ord[i - 1], b = ord[i + 1], gap = c => (Math.abs(c.prog - p.prog) * DS / v).toFixed(1);
@@ -1086,7 +1119,8 @@ function findDrsZones() {
     if (str && start < 0) start = k;
     if (!str && start >= 0) { runs.push([start, k]); start = -1; }
   }
-  drsZones = runs.filter(([a, b]) => b - a > 40).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])).slice(0, 2)
+  // 2026 rules: every long straight is a straight-mode zone; its detection point (60 m before) arms overtake mode
+  drsZones = runs.filter(([a, b]) => b - a > 40)
     .map(([a, b]) => ({ det: idx(a + 6 - Math.round(60 / DS)), s0: idx(a + 6), len: b - a - 24 }));
 }
 const inSpan = (i, a, len) => ((i - a) % N + N) % N < len;
@@ -1097,15 +1131,16 @@ function gapAheadSec(c) {
 }
 function updateAids(c) {
   if (c.pit || c.dnf || c.isSC) { c.drsOpen = c.otm = false; return; }
-  const i = idx(c.prog), T = timed(), live = state === 'race' && !sc && wx.wet < 0.4 && (T || c.lapCount >= 1);
-  let open = false;
+  // 2026 rules, no DRS. Straight mode (active aero, wings flattened) for every car on every straight zone.
+  // Overtake mode: within 1 s of the car ahead at the detection point, extra electric power down the straight.
+  const i = idx(c.prog), T = timed(), live = state === 'race' && !sc && !vsc && wx.wet < 0.4 && c.lapCount >= 0;
+  let open = false, ot = false;
   for (const z of drsZones) {
-    if (inSpan(i, z.det, 4) && !c.drsChecked) { c.drsChecked = true; c.drsArm = live && (T || gapAheadSec(c) < 1); }
-    if (inSpan(i, z.s0, z.len)) open = live && c.drsArm;
+    if (inSpan(i, z.det, 4) && !c.drsChecked) { c.drsChecked = true; c.drsArm = live && !T && c.lapCount >= 1 && gapAheadSec(c) < 1; }
+    if (inSpan(i, z.s0, z.len)) { open = live; ot = live && c.drsArm; }
     else if (inSpan(i, z.s0 + z.len, 20)) { c.drsArm = false; c.drsChecked = false; }
   }
-  c.drsOpen = open;
-  c.otm = state === 'race' && !T && !sc && Math.abs(KAP[i]) < 0.002 && c.lapCount >= 0 && gapAheadSec(c) < 1;
+  c.drsOpen = open; c.otm = ot;
 }
 
 // The player hits the barrier hard: debris, the car stops, and the race (or the session) is over.
@@ -1161,12 +1196,25 @@ function aiIncident() {
   nextIncident = raceT + 70 + Math.random() * 120;
   const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.finished && !c.dnf && c.dmg.fw < 0.3);
   if (!pool.length || Math.random() < 0.4) return;
-  if (Math.random() < 0.15) { const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.6) deploySC(); return; }
+  if (Math.random() < 0.15) { const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.55) deploySC(); else deployVSC(); return; }
   addDamage(pool[Math.floor(Math.random() * pool.length)], 'fw', 0.45 + Math.random() * 0.3);
+}
+// a car that is a lap down on the leader (it may unlap itself behind the safety car, once)
+function lapped(c) {
+  if (c.dnf || c.pit || c.unlapped || c.isSC) return false;
+  const lead = order()[0];
+  return lead !== c && lead.prog - c.prog > N * 0.5;
 }
 function updateSC(dt) {
   const c = sc.car, s = relS(c.prog);
-  if (!sc.ending && sc.dist > 1.3 * TRACK_LEN && s > PIT.auto - 200 && s < PIT.auto - 150) { sc.ending = true; showMsg('SAFETY CAR IN THIS LAP', 2.2, true); say('scin', [['ENG', 'Safety car in this lap. Get ready for the restart.']], { prio: 2, cool: 5 }); }
+  // after most of a lap behind the safety car, lapped cars are waved past to unlap themselves; then, as the SC
+  // crosses the line, "safety car in this lap": it pulls into the pits at the end of that lap.
+  if (!sc.unlap && sc.dist > 0.7 * TRACK_LEN) {
+    sc.unlap = true;
+    say('unlap', lapped(player) ? [['ENG', 'Lapped cars may now overtake. That includes us, go past the safety car and catch the back of the queue.'], ['DRV', 'Copy, going.']]
+      : [['ENG', 'Lapped cars may now overtake. Let them through, they will rejoin at the back.']], { prio: 2, cool: 5 });
+  }
+  if (!sc.ending && sc.unlap && sc.dist > 1.2 * TRACK_LEN && s > 5 && s < 40) { sc.ending = true; say('scin', [['ENG', 'Safety car in this lap. Get ready for the restart, the leader controls the pace.']], { prio: 2, cool: 5 }); }
   if (sc.ending && s >= PIT.auto && s < PIT.auto + 10) {
     scene.remove(c.mesh); sc = null; showMsg('GREEN FLAG', 1.8); say('green', [['ENG', 'Green flag! Go, go!']], { prio: 2, cool: 5 }); return;
   }
@@ -1298,7 +1346,7 @@ function carFlags(dt) {
     if (race && !c.pit) for (const o of cars) { const d = o.prog - c.prog; if (o !== c && !o.dnf && !o.pit && d > N - 60 && d < N) { c.flag = 'blue'; c.blueBy = o; break; } }
     // no overtaking under yellow or behind the safety car, for anyone: a running car that was ahead (within
     // ~250 m) and is now behind is a 5 s penalty. Passing a stopped, crashed or pitting car is allowed.
-    const rule = sc ? 'SC' : c.flag === 'yellow' ? 'Y' : null;   // the SC rule holds until it is in the pits
+    const rule = sc ? (sc.unlap && !sc.ending && lapped(c) ? null : 'SC') : vsc ? 'VSC' : c.flag === 'yellow' ? 'Y' : null;   // the SC rule holds until it is in the pits; lapped cars may unlap
     if (rule && !c.pit && !c.finished) {
       const ok = o => o !== c && !o.isSC && !o.dnf && !o.gone && !o.pit && Math.abs(o.v) > (sc ? 2 : 6);   // only a stopped car may be passed
       if (c.noPass !== rule) { c.noPass = rule; c.npAhead = new Set(); }
@@ -1308,7 +1356,7 @@ function carFlags(dt) {
         if (g > 1 && g < 250) c.npAhead.add(o);
         else if (g < -2 && c.npAhead.has(o)) {
           c.npAhead.delete(o);
-          if (raceT - c.lastPen > 6) penalise(5, rule === 'SC' ? 'OVERTAKING UNDER SAFETY CAR' : 'OVERTAKING UNDER YELLOW', c);
+          if (raceT - c.lastPen > 6) penalise(5, rule === 'SC' ? 'OVERTAKING UNDER SAFETY CAR' : rule === 'VSC' ? 'OVERTAKING UNDER VSC' : 'OVERTAKING UNDER YELLOW', c);
         } else if (g <= -2 || g >= 250) c.npAhead.delete(o);
       }
     } else c.noPass = c.npAhead = null;
@@ -1330,6 +1378,7 @@ function updateAI(c, dt) {
   let top = ((VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.drsOpen ? 1.06 : 1) + (c.otm ? 2.5 : 0)) * (c.finished ? 0.45 : 1);
   if (sc) top = Math.min(top, 62);
   if (c.flag === 'yellow') top *= 0.86;                    // lift through the yellow zone
+  if (vsc) top = Math.min(top, VSC_V - 1);
   let vt = cornerSpeed(i, lat, brake, top), tow = 0;
   let target = sc ? 0 : clamp(KAP[(i + 6) % N] * 260 + c.lane, -(HW - 1.6), HW - 1.6);
   if (c.flag === 'blue') {                                 // move over to the side the leader is not on, and lift
@@ -1337,7 +1386,12 @@ function updateAI(c, dt) {
     target = side * (HW - 1.7);
     const behind = L ? -relGap(L, c) * DS : 99; vt *= behind < 35 ? 0.78 : 0.92;   // back right off once it is close
   }
-  for (const o of (sc ? [...cars, sc.car] : cars)) {
+  const unlapping = sc && sc.unlap && !sc.ending && lapped(c);
+  if (unlapping) {                                         // waved past: up the side of the queue at a steady pace
+    vt = Math.min(vt, cornerSpeed(i, lat, brake, 46)); target = (c.slotLane >= 0 ? 1 : -1) * (HW - 2.2);
+    if (relGap(sc.car, c) * DS < -25) c.unlapped = true;   // past the safety car: from here on it queues like everyone
+  }
+  for (const o of (unlapping ? [] : sc ? [...cars, sc.car] : cars)) {
     if (o === c || o.pit || o.gone) continue;
     const gap = relGap(o, c) * DS;
     // behind the safety car: hold station, no overtaking (a stranded car may still be passed)
@@ -1348,7 +1402,7 @@ function updateAI(c, dt) {
     }
     if (gap > 4 && gap < 36 && Math.abs(o.d - c.d) < 1.5) tow = Math.max(tow, 1 - gap / 36);
     // under yellow: no overtaking, just follow (a stopped or crashed car may be passed)
-    if (c.flag === 'yellow' && blocking(o) && gap > 0 && gap < 16) { vt = Math.min(vt, Math.max(o.v - 0.5 + (gap - 9) * 0.5, 4)); continue; }
+    if ((c.flag === 'yellow' || vsc) && blocking(o) && gap > 0 && gap < 16) { vt = Math.min(vt, Math.max(o.v - 0.5 + (gap - 9) * 0.5, 4)); continue; }
     if (c.flag === 'blue' && o === c.blueBy) continue;      // it's lapping us: let it go
     if (o.flag === 'blue' && o.blueBy === c && gap > 0) continue;   // lapping them: they're moving aside
     if (gap > -2 && gap < 16 && Math.abs(o.d - c.d) < 2.5) {
@@ -1481,15 +1535,8 @@ function tyreRadio(p, dt) {
   p.coldT = cold ? (p.coldT || 0) + dt : 0;
   if (p.coldT > 4) { p.coldT = -25; say('cold', [['ENG', sc ? 'Tyres are cold for the restart. Weave, get heat in them.' : 'Tyres are still cold, careful, there is not much grip yet.']], { prio: 1, cool: 40 }); }
 }
-function tyreHUD(p) {
-  const T = temps(p), w = TWIN[p.tyre.comp], cells = $('tyreTemp').querySelectorAll('i');
-  for (let k = 0; k < 4; k++) {
-    const t = T[k]; cells[k].textContent = Math.round(t);
-    cells[k].className = t < w.lo - 15 ? 'cold' : t < w.lo ? 'cool' : t <= w.hi ? 'ok' : t <= w.hi + 12 ? 'warm' : 'hot';
-  }
-}
 function updateHUD(dt) {
-  if (player) { sectorHUD(player); tyreHUD(player); tyreRadio(player, dt); }
+  if (player) { sectorHUD(player); tyreRadio(player, dt); }
   const p = player, kmh = Math.abs(p.v) * 3.6, mph = opts.units === 1;
   const gf = clamp(Math.abs(p.v) / (VMAX + 8), 0, 0.999) * 8, gear = Math.floor(gf) + 1, rpm = 0.3 + 0.7 * (gf - Math.floor(gf));
   $('speed').textContent = Math.round(mph ? kmh * 0.6214 : kmh);
@@ -1503,7 +1550,7 @@ function updateHUD(dt) {
   $('ers').className = p.boost ? 'on' : '';
   $('drsBadge').className = p.drsOpen ? 'open' : p.drsArm ? 'arm' : '';
   $('otmBadge').className = p.otm ? 'on' : '';
-  const aid = $('aidTag'); aid.className = p.drsOpen ? 'drs' : p.otm ? 'otm' : p.drsArm ? 'arm' : ''; aid.textContent = p.drsOpen ? 'DRS OPEN' : p.otm ? 'OVERTAKE' : p.drsArm ? 'DRS' : '';
+  const aid = $('aidTag'); aid.className = p.otm ? 'otm' : p.drsOpen ? 'drs' : p.drsArm ? 'arm' : ''; aid.textContent = p.otm ? 'OVERTAKE MODE' : p.drsOpen ? 'STRAIGHT MODE' : p.drsArm ? 'OVERTAKE READY' : '';
   const thrHeld = keys.KeyW || keys.ArrowUp;
   updateAudio(state === 'countdown' ? 0.25 + (thrHeld ? 0.5 : 0) : rpm, thrHeld ? 1 : 0);
   const T = timed();
@@ -1562,9 +1609,9 @@ function updateHUD(dt) {
   const worst = Object.entries(p.dmg).sort((a, b) => b[1] - a[1])[0];
   if (worst[1] > 0.15 && !p.pit) info.push(`${PART[worst[0]].toUpperCase()} DAMAGE ${Math.round(worst[1] * 100)}%`);
   $('info').textContent = info.join(' · ');
-  $('flagBar').textContent = sc ? (sc.ending ? 'SAFETY CAR IN THIS LAP' : 'SAFETY CAR · NO OVERTAKING') : marshalFlag;
-  $('flagBar').classList.toggle('hidden', !sc && !marshalFlag);
-  $('flagBar').className = !sc && marshalFlag.startsWith('BLUE') ? 'blue' : !sc && !marshalFlag ? 'hidden' : '';
+  const vscTxt = vsc ? (vsc.ending ? 'VSC ENDING' : `VIRTUAL SAFETY CAR · MAX ${Math.round(VSC_V * (opts.units === 1 ? 2.237 : 3.6))} ${opts.units === 1 ? 'MPH' : 'KM/H'}`) : '';
+  $('flagBar').textContent = sc ? (sc.ending ? 'SAFETY CAR IN THIS LAP' : sc.unlap ? 'LAPPED CARS MAY OVERTAKE' : 'SAFETY CAR · NO OVERTAKING') : vscTxt || marshalFlag;
+  $('flagBar').className = !sc && !vsc && marshalFlag.startsWith('BLUE') ? 'blue' : !sc && !vsc && !marshalFlag ? 'hidden' : '';
   $('wxIcon').textContent = wx.rain > 0.5 ? 'RAIN' : wx.rain > 0.05 ? 'DRIZZLE' : wx.wet > 0.3 ? 'DAMP' : 'DRY';
   $('wxIcon').className = wx.rain > 0.05 || wx.wet > 0.3 ? 'wet' : '';
   updatePitPanel(); updatePitHint();
@@ -1592,7 +1639,7 @@ function updatePitPanel() {
 // Approaching the pit entry with a reason to stop (or a stop requested): show which side and how far.
 function updatePitHint() {
   const p = player, s = relS(p.prog), dist = (PIT.auto - s) * DS;
-  const want = p.wantPit || p.boxWarned || p.tyre.wear > 0.55;
+  const want = p.wantPit || p.boxWarned || p.tyre.wear > 0.55 || mustStop(p);
   const show = state === 'race' && !p.pit && !p.finished && want && dist < 450 && s < PIT.in - 12 && dist > -100;
   $('pitHint').classList.toggle('hidden', !show);
   if (!show) return;
@@ -1661,11 +1708,11 @@ function startSession() {
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   qs = sess === 'quali' ? { seg: 1 } : null;
   secBest = [0, 0, 0];
-  sessLaps = sess === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
+  sessLaps = sess === 'sprint' ? sprintLaps() : raceLaps();
   if (!sessDur) applyGridPens();
   setWeather();
   buildGrid(sess); planFailures(); findDrsZones(); paused = false;
-  red = null; redUsed = false; show('redFlag', false);
+  red = null; redUsed = false; show('redFlag', false); vsc = null; vscN = 0;
   scUsed = false; scAt = !timed() && sessLaps >= 3 && Math.random() < 0.35 ? (0.25 + 0.4 * Math.random()) * sessLaps * TRACK_LEN / 62 : Infinity;
   show('menu', false); show('results', false); show('pause', false); show('hud', true); applyTouch(); pitPanel(false); $('pitHint').classList.add('hidden'); prevGap.a = prevGap.b = 0;
   $('sess').textContent = qs ? qLabel() : (season ? `ROUND ${season.round + 1}/${TRACKS.length} · ` : '') + SESS[sess].name + (wk.full ? ` · ${wk.i + 1}/${wk.list.length}` : '') + ' · ' + TRACK.name.toUpperCase();
@@ -1688,7 +1735,7 @@ let form = null;
 const FORM_V = 42;
 function startFormation() {
   state = 'formation'; form = { t: 0 }; $('lights').classList.remove('show');
-  $('skipForm').classList.remove('hidden');
+  $('skipForm').textContent = 'SKIP FORMATION LAP ›'; $('skipForm').classList.remove('hidden');
 }
 function formationTop(c) {                       // slow lap, and never faster than the car just ahead
   let top = FORM_V;
@@ -1735,11 +1782,23 @@ function endFormation() {
     place(c, 0);
   }
   camTh = player.th; form = null; $('skipForm').classList.add('hidden');
-  state = 'countdown'; cdT = 0; goAt = 5.6 + Math.random() * 1.2; $('lights').classList.add('show');
+  state = 'countdown'; cdT = 0; goAt = 5.2 + Math.random() * 2.8;   // five lights a second apart, then out after 0.2–3 s $('lights').classList.add('show');
   say('formEnd', [['ENG', 'All cars in their boxes. Lights coming on. Good luck!']], { prio: 2, cool: 5 });
 }
-$('skipForm').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); endFormation(); });
-addEventListener('keydown', e => { if (state === 'formation' && e.code === 'Enter') endFormation(); });
+$('skipForm').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
+addEventListener('keydown', e => { if (e.code !== 'Enter') return; if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
+// ───────────────────────── cool-down lap ─────────────────────────
+// After the chequered flag the player drives one slow lap back round (the others finish behind), then parc fermé.
+function startCoolDown() {
+  const p = player, pos = order().indexOf(p) + 1;
+  p.cool = { t: 0, s0: p.prog };
+  finishRadio(false, pos); if (pos <= 3) celebrate();
+  const b = $('skipForm'); b.textContent = 'SKIP COOL-DOWN LAP ›'; b.classList.remove('hidden');
+}
+function updateCoolDown(dt) {
+  const p = player; p.cool.t += dt;
+  if ((p.prog - p.cool.s0) * DS > TRACK_LEN * 0.85 || p.cool.t > 100) endSession();
+}
 
 function setLights(n) {
   [...$('lights').children].forEach((el, i) => el.classList.toggle('on', i < n));
@@ -1769,10 +1828,12 @@ function knockOut() {
 function endSession() {
   if (state === 'finished') return;
   if (qs && qs.seg < 3 && state === 'race') { knockOut(); return; }
+  if (twoCompRule()) for (const c of cars) if (!c.dnf && !c.isSC && needsSecond(c)) { c.dnf = true; c.why = 'DSQ · ONE COMPOUND'; c.dnfLap = sessLaps; }
   state = 'finished';
   const T = timed(), ord = order(), pos = ord.indexOf(player) + 1;
-  if (player.dnf) showMsg('DNF · ' + player.why, 3, true);
-  else { showMsg(T ? 'SESSION OVER' : pos === 1 ? 'YOU WIN!' : `FINISHED P${pos}`, 3); finishRadio(T, pos); if (!T && pos <= 3) celebrate(); }
+  $('skipForm').classList.add('hidden');
+  if (player.dnf) { showMsg('DNF · ' + player.why, 3, true); if (player.why.startsWith('DSQ')) say('dsq', [['ENG', "Bad news. We're disqualified, we never used a second compound. I'm sorry."], ['DRV', 'No! Why did nobody tell me?']], { prio: 3, cool: 0 }); }
+  else { showMsg(T ? 'SESSION OVER' : pos === 1 ? 'YOU WIN!' : `FINISHED P${pos}`, 3); if (!player.cool) { finishRadio(T, pos); if (!T && pos <= 3) celebrate(); } }
   setTimeout(() => {
     if (state !== 'finished') return;
     if (!T && sess === 'race') startParc(); else showResults();
@@ -1948,10 +2009,10 @@ function nextSession() {
 const TYRE_NOTES = ['Most grip, wears fastest. Best for a single quick lap.', 'The all-rounder: good grip, lasts well.',
   'Least grip until warm, lasts the longest.', 'For a wet track. Slow and overheats in the dry.'];
 let brStep = 0, brTyre = 1;
-function recTyreFor(s) { return opts.weather === 2 ? 3 : SESS[s].timed || s === 'sprint' ? 0 : opts.laps >= 10 ? 2 : 1; }
+function recTyreFor(s) { return opts.weather === 2 ? 3 : SESS[s].timed || s === 'sprint' ? 0 : raceLaps() >= 10 ? 2 : 1; }
 function showBrief() {
   const s = wk.list[wk.i], S = SESS[s], me = myEntry();
-  const laps = s === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
+  const laps = s === 'sprint' ? sprintLaps() : raceLaps();
   state = 'finished'; podium.hide(); crowd(false); radio.clear();
   $('brKicker').textContent = (season ? `ROUND ${season.round + 1}/${TRACKS.length} · ` : '') + `${TRACK.name.toUpperCase()} GRAND PRIX`
     + (wk.full ? ` · SESSION ${wk.i + 1} OF ${wk.list.length}` : '');
@@ -2001,7 +2062,10 @@ $('brNext').onclick = () => {
 $('brBack').onclick = () => { if (brStep === 1) briefStep(0); else { show('brief', false); toMenu(); } };
 addEventListener('keydown', e => { if (e.code === 'Enter' && !$('brief').classList.contains('hidden')) $('brNext').click(); });
 
-const LAPS = [3, 5, 10, 15];
+const LAPS = [3, 5, 10, 15, 25, 50, 0];        // 0 = full Grand Prix distance (305 km)
+const fullLaps = ti => Math.ceil(305000 / TRACK_INFO[ti].len);
+const raceLaps = () => opts.laps || fullLaps(opts.track);
+const sprintLaps = () => opts.laps ? Math.max(1, Math.round(opts.laps / 3)) : Math.ceil(100000 / TRACK_INFO[opts.track].len);   // a real sprint is 100 km
 function setTrack(k) { loadTrack(k); buildWorld(); mmPath = null; }
 // Outline and length of each circuit for the menu cards (without building its world).
 const TRACK_INFO = TRACKS.map(t => {
@@ -2009,7 +2073,7 @@ const TRACK_INFO = TRACKS.map(t => {
   return { len: curve.getLength(), pts: curve.getSpacedPoints(120).map(v => [v.x, v.z]) };
 });
 const menu = initMenu({
-  opts, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, CAMS, DRIVERS, saveOpts,
+  opts, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
   setTrack, buildGrid, setWeather, start: startSeason,
   setDim: on => { menuDim = on; },
   applyOptions: () => { applyGfx(); muted = !opts.sound; camMode = opts.cam; },
@@ -2102,17 +2166,19 @@ function step(dt) {
     for (const c of cars) if (!c.isPlayer && !(c.gone && c.qOut)) { if (c.pit) updatePit(c, dt); else updateAI(c, dt); }
     if (!p.pit) collide(p);
     if (sc) updateSC(dt);
+    if (vsc) updateVSC(dt);
+    if (player.cool && state === 'race') updateCoolDown(dt);
     if (!T && state === 'race' && raceT > scAt) {   // the safety car comes out for a car that crashed out
       scAt = Infinity;
       const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.dnf && !c.finished);
       const v = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
       if (v) retire(v, 'ACCIDENT');
-      if (v && Math.random() < 0.25) redFlag(v.name); else deploySC();
+      const r = Math.random(); if (v && r < 0.2) redFlag(v.name); else if (r < 0.65) deploySC(); else deployVSC();
     }
     for (const c of cars) updateAids(c);
     for (const c of cars) {
       if (!T && state === 'race' && !c.dnf && !c.pit && c.prog >= c.failAt) retire(c, FAILURES[Math.floor(Math.random() * FAILURES.length)]);
-      wearTyres(c, dt); tyreHeat(c, dt);
+      wearTyres(c, dt); tyreHeat(c, dt); if (!c.isSC) (c.used || (c.used = new Set())).add(c.tyre.comp);
       // pit entry: the car is taken over as it passes the pit entry point with a stop requested
       const s = relS(c.prog);
       if (c.isPlayer && !c.pit && !c.finished && !c.dnf && state === 'race' && c.v > 1 && inPitEntry(c)) enterPit(c, c.wantPit ? c.pitReq : null);
@@ -2153,7 +2219,8 @@ function step(dt) {
       if (flag && (crossed || raceT > sessDur + 150)) endSession();
       else if (!flag && raceT >= sessDur) { flag = true; if (p.lapCount < 0 || Math.abs(p.v) < 3) endSession(); else showMsg('CHEQUERED FLAG · FINISH YOUR LAP', 2.6, false, qs && qs.seg < 3 ? `Chequered flag for Q${qs.seg}. Finish this lap, it still counts.` : 'Chequered flag. Finish this lap, it still counts.'); }
     } else if (state === 'race' && crossed) {
-      if (p.finished) endSession();
+      if (p.finished && !p.cool) startCoolDown();
+      else if (p.cool) {}
       else if (p.lapCount >= 1) { showMsg(p.lapCount === sessLaps - 1 ? 'FINAL LAP' : `LAP ${p.lapCount + 1}`, 1.6, false, p.lapCount === sessLaps - 1 ? 'Final lap! Bring it home.' : null); lapRadio(); }
     }
     if (state === 'race' && !T) raceRadio(dt);
@@ -2228,4 +2295,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

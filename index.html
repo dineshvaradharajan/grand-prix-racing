@@ -115,11 +115,9 @@
   </div>
   <!-- top right: track map -->
   <div id="mapBox"><canvas id="minimap" width="220" height="170"></canvas></div>
-  <!-- right column under the map: sector times (purple = fastest of anyone, green = personal best, yellow = slower)
-       and the four tyre temperatures (blue cold, green in the window, orange warm, red overheating) -->
+  <!-- right column under the map: sector times (purple = fastest of anyone, green = personal best, yellow = slower) -->
   <div id="rightCol">
     <div id="sectors"><div data-s="0"><small>S1</small><b>–</b></div><div data-s="1"><small>S2</small><b>–</b></div><div data-s="2"><small>S3</small><b>–</b></div></div>
-    <div id="tyreTemp"><small>TYRE TEMP °C</small><div class="tt"><i></i><i></i><u></u><i></i><i></i></div></div>
   </div>
   <!-- bottom centre: cluster -->
   <div id="cluster">
@@ -141,7 +139,7 @@
         </div>
       </div>
     </div>
-    <div id="ersWrap"><small>BOOST</small><div id="ers"><i></i></div><em id="drsBadge">DRS</em><em id="otmBadge">OVERTAKE</em></div>
+    <div id="ersWrap"><small>BOOST</small><div id="ers"><i></i></div><em id="drsBadge">STRAIGHT</em><em id="otmBadge">OVERTAKE</em></div>
     <div id="info"></div>
   </div>
   <div id="pitHint" class="hidden"><b id="pitHintArrow">◀</b><div><small>PIT ENTRY</small><span id="pitHintTxt">KEEP LEFT</span></div><em id="pitHintDist">300 m</em></div>
@@ -225,7 +223,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=48"></script>
+<script type="module" src="./src/main.js?v=50"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -31,7 +31,8 @@ const PRESETS = [
 ];
 
 export function initMenu(api) {
-  const { opts, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, CAMS, DRIVERS } = api;
+  const { opts, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS } = api;
+  const lapsOf = (n, ti = opts.track) => n || fullLaps(ti);          // 0 = full Grand Prix distance
   let step = -1;            // -1 main menu, 0..3 setup steps, 'opt' options
 
   // ── helpers ──
@@ -55,7 +56,7 @@ export function initMenu(api) {
     g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
     const [sx, sz] = info.pts[0]; g.fillStyle = '#fff'; g.fillRect(sx * k + ox - 2, sz * k + oz - 8, 4, 16);
   }
-  const lapsFor = i => opts.mode === 0 ? `${LAPS[i]} laps + sprint` : `${LAPS[i]} laps`;
+  const lapsFor = (i, ti) => { const n = lapsOf(LAPS[i], ti), t = LAPS[i] ? `${n} laps` : `Full distance, ${n} laps`; return opts.mode === 0 ? `${t} + sprint` : t; };
 
   // ── screens ──
   function renderTeam() {
@@ -91,7 +92,7 @@ export function initMenu(api) {
       const b = document.createElement('button'), info = TRACK_INFO[i];
       b.className = 'card' + (i === opts.track ? ' on' : '');
       b.innerHTML = `<canvas></canvas><b>${t.name}</b><div class="meta"><span>${(info.len / 1000).toFixed(2)} km</span><span></span></div><p>${TRACK_NOTES[i] || ''}</p>`;
-      b.querySelector('.meta span:last-child').textContent = opts.mode === 2 ? `Round ${((i - opts.track + TRACKS.length) % TRACKS.length) + 1}` : `${lapsFor(LAPS.indexOf(opts.laps))}`;
+      b.querySelector('.meta span:last-child').textContent = opts.mode === 2 ? `Round ${((i - opts.track + TRACKS.length) % TRACKS.length) + 1}` : `${lapsFor(LAPS.indexOf(opts.laps), i)}`;
       drawTrack(b.querySelector('canvas'), info, i === opts.track);
       b.onclick = () => { if (opts.track !== i) { opts.track = i; api.setTrack(i); api.buildGrid(); api.saveOpts(); } render(); };
       b.ondblclick = () => go(1);
@@ -100,9 +101,9 @@ export function initMenu(api) {
   }
 
   function renderRace() {
-    seg('lapChoices', LAPS.map(String), () => LAPS.indexOf(opts.laps), i => { opts.laps = LAPS[i]; });
-    const km = TRACK_INFO[opts.track].len * opts.laps / 1000;
-    $('lapNote').textContent = `${km.toFixed(1)} km · about ${Math.round(km / 3.3)} min` + (opts.mode === 0 ? ` · sprint ${Math.max(1, Math.round(opts.laps / 3))} lap${Math.round(opts.laps / 3) > 1 ? 's' : ''}` : '');
+    seg('lapChoices', LAPS.map(n => n ? String(n) : 'FULL'), () => LAPS.indexOf(opts.laps), i => { opts.laps = LAPS[i]; });
+    const km = TRACK_INFO[opts.track].len * lapsOf(opts.laps) / 1000;
+    $('lapNote').textContent = `${km.toFixed(1)} km · about ${Math.round(km / 3.3)} min` + (opts.mode === 0 ? ` · sprint ${opts.laps ? Math.max(1, Math.round(opts.laps / 3)) : Math.ceil(100000 / TRACK_INFO[opts.track].len)} laps` : '');
     seg('diffChoices', DIFFS.map(d => d.n), () => opts.diff, i => { opts.diff = i; });
     $('diffNote').textContent = DIFF_NOTES[opts.diff];
     seg('weatherChoices', WEATHERS, () => opts.weather, i => {
@@ -139,7 +140,7 @@ export function initMenu(api) {
 
   function renderSummary() {
     const t = TEAMS[opts.team], d = DRIVERS[t.id][opts.driver | 0], bits = [`${d.first[0]}. ${d.last} · ${t.name}`, TRACKS[opts.track].name];
-    if (step >= 2) bits.push(`${opts.laps} laps`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
+    if (step >= 2) bits.push(opts.laps ? `${opts.laps} laps` : `Full distance (${lapsOf(0)} laps)`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
     $('summary').innerHTML = bits.map(b => `<span>${b}</span>`).join('');
   }
 
