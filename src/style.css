@@ -427,3 +427,17 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #gpuLost { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(8, 9, 12, .92); text-align: center; padding: 24px; cursor: pointer; }
 #gpuLost b { font-size: 30px; font-style: italic; letter-spacing: .06em; border-bottom: 3px solid var(--red); padding-bottom: 6px; }
 #gpuLost p { max-width: 420px; opacity: .85; }
+
+/* red flag */
+#redFlag { background: rgba(40, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
+#redFlag.hidden { display: none; }
+.rfCard { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid #e10600; border-radius: 8px; padding: 18px 26px; max-width: 560px; text-align: center; }
+.rfFlag { width: 90px; height: 56px; margin: 0 auto 8px; background: #e10600; border-radius: 3px; animation: rfWave 1s ease-in-out infinite alternate; transform-origin: left center; }
+@keyframes rfWave { to { transform: skewY(-6deg) scaleX(.94); } }
+#rfWhy { opacity: .85; margin: 6px 0 12px; }
+#rfTyres { display: flex; gap: 10px; justify-content: center; margin: 8px 0 14px; }
+#rfTyres button { width: 74px; padding: 8px 0; border-radius: 6px; border: 2px solid var(--line); background: rgba(255, 255, 255, .05); color: inherit; font-weight: 800; }
+#rfTyres button i { display: block; width: 34px; height: 34px; margin: 0 auto 4px; border-radius: 50%; border: 6px solid; background: #111; }
+#rfTyres button.on { border-color: #fff; background: rgba(255, 255, 255, .15); }
+#rfTime { display: block; margin-top: 8px; font-size: 12px; opacity: .6; font-style: normal; }
+@media (max-height: 500px) { .rfFlag { display: none; } .rfCard { padding: 10px 18px; } #rfWhy { margin: 2px 0 6px; font-size: 13px; } }

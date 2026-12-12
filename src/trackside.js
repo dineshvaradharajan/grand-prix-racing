@@ -21,7 +21,7 @@ const SHIRTS = ['#e10600', '#ff8000', '#1e41ff', '#00a19c', '#ffffff', '#ffd400'
 const FAN_FLAGS = ['#e10600', '#ff8000', '#1e41ff', '#00d2be', '#229971', '#0093cc', '#ffffff', '#ffd400'].map(c => new THREE.Color(c));
 const FLAG = { yellow: new THREE.Color('#ffd400'), blue: new THREE.Color('#1a6dff'), green: new THREE.Color('#16c35a') };
 
-export function makeTrackside(T, lite) {
+export function makeTrackside(T, lite, crowd = 1) {
   const { PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track, canvasTex, idx, world } = T;
   const B = HW + WALL;
   let seed = track.name.length * 104729 + 7;
@@ -124,7 +124,7 @@ export function makeTrackside(T, lite) {
       seats.push({ x: v3.x, y: v3.y, z: v3.z, yaw: st.g.rotation.y, i: idx(st.i + Math.round(x / DS) * (st.side > 0 ? -1 : 1)) });
     }
   }
-  const cap = lite ? 6000 : 15000, keep = Math.min(1, cap / Math.max(1, seats.length));
+  const cap = (lite ? 6000 : 15000) * crowd, keep = Math.min(1, cap / Math.max(1, seats.length));
   const fans = seats.filter(() => rnd() < keep);
   const F = fans.length;
   const fanBodyGeo = new THREE.CapsuleGeometry(0.24, 0.42, 1, 6).translate(0, 0.5, 0), fanHeadGeo = new THREE.IcosahedronGeometry(0.15, 0).translate(0, 1.07, 0);
@@ -154,6 +154,8 @@ export function makeTrackside(T, lite) {
   for (const m of [mHead, clothM, fBody, fHead, fFlag]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
   // how excited each part of the circuit is: rises as cars pass, decays
   const heat = new Float32Array(N);
+  // the stretches of track under a waved yellow: from each yellow post to ~200 m past it (cars read this)
+  const yellow = new Uint8Array(N);
   let t = 0, tick = 0;
   const near = (a, b, span) => ((a - b) % N + N) % N < span;
 
@@ -175,6 +177,7 @@ export function makeTrackside(T, lite) {
     }
     // ── marshals: yellow for a stopped or crashed car in the next ~200 m, blue for a car about to be lapped
     let playerFlag = '';
+    yellow.fill(0);
     const stopped = cars.filter(c => !c.gone && !c.pit && !c.finished && !c.isSC && (c.dnf || c.crashed || (ctx.racing && Math.abs(c.v) < 6)));
     posts.forEach((p, k) => {
       let flag = null;
@@ -186,6 +189,7 @@ export function makeTrackside(T, lite) {
         }
       }
       if (flag !== 'blue') p.forPlayer = false;
+      if (flag === 'yellow') for (let k = 0, n = Math.round(200 / DS); k < n; k++) yellow[(p.i + k) % N] = 1;
       if (flag !== p.flag) { p.flag = flag; if (flag) { clothM.setColorAt(k, FLAG[flag]); clothM.instanceColor.needsUpdate = true; } }
       // flag out and waving (arm sweeps the pole), or rolled up and held down
       const wave = flag ? Math.sin(t * 7 + p.t) * 0.7 : 0;
@@ -203,5 +207,5 @@ export function makeTrackside(T, lite) {
     return playerFlag;
   }
   update(0, { cars: [], sc: null, player: null });
-  return { update, posts, side: outsideOf, counts: { posts: P, fans: F, seats: seats.length, stands: (T.stands || []).length, boards: ind.length / 6 } };
+  return { update, posts, yellow, side: outsideOf, counts: { posts: P, fans: F, seats: seats.length, stands: (T.stands || []).length, boards: ind.length / 6 } };
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=20">
+<link rel="stylesheet" href="./src/style.css?v=21">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -12,6 +12,9 @@
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   window.boot = s => { try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
   boot('page opened');
+  // a normal close or a switch away is recorded, so a log that stops anywhere else means the page was killed
+  addEventListener('pagehide', () => boot('closed'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) boot('closed'); });
   // If the game fails to start, show why on the loading screen instead of hanging on "Loading…".
   const showErr = m => { const t = document.getElementById('loadText'); if (t && !document.getElementById('loading').classList.contains('hidden')) t.textContent = 'Could not start: ' + m; };
   addEventListener('error', e => showErr(e.message || (e.target && e.target.src) || 'script error'), true);
@@ -163,6 +166,18 @@
   </div>
 </div>
 
+<!-- red flag: the race is suspended; free tyre change, then a restart behind the safety car -->
+<div id="redFlag" class="screen hidden">
+  <div class="rfCard">
+    <div class="rfFlag"></div>
+    <div class="brand small">RED FLAG</div>
+    <p id="rfWhy">The race is suspended after a heavy accident. The cars wait in the pit lane while the barrier is repaired.</p>
+    <small>FREE TYRE CHANGE</small>
+    <div id="rfTyres"></div>
+    <button id="rfGo" class="go">RESUME · SAFETY CAR RESTART</button>
+    <em id="rfTime"></em>
+  </div>
+</div>
 <div id="pause" class="screen hidden">
   <div class="brand small">PAUSED</div>
   <div class="panel narrow">
@@ -202,7 +217,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=35"></script>
+<script type="module" src="./src/main.js?v=38"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

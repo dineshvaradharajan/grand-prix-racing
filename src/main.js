@@ -9,7 +9,7 @@ import { makeRadio } from './radio.js?v=9';
 import { makePodium } from './podium.js?v=11';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=1';
-import { makeTrackside } from './trackside.js?v=8';
+import { makeTrackside } from './trackside.js?v=10';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
@@ -42,10 +42,26 @@ const lowMem = (() => {
   ls('gp-loadfail', n ? `${n}:${at}` : null);
   return n >= 2;
 })();
-const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 // If the device took the graphics memory away last time (black screen), use smaller car textures from then on.
 const GPU_LOST = +(ls('gp-gpulost') || 0);
-const CAR_TEX = GPU_LOST ? [256, 128] : [512, 256];
+// If the last visit was killed (iOS closes a tab that uses too much memory: "Can't open this page"), step down:
+// 1 crash → smaller textures and half the crowd, 2 → smaller still and no crowd, 3+ → own car model only.
+// Crashes are forgotten after three days. iPhones (small screens, less memory) start one step down.
+const CRASHES = (() => {
+  const pb = window.prevBoot || '';
+  let [n, at] = (ls('gp-crash') || '0:0').split(':').map(Number);
+  if (Date.now() - at > 3 * 864e5) n = 0;
+  if (PHONE && pb && !/closed$/.test(pb) && !/car model/.test(pb)) { n++; at = Date.now(); }   // (load crashes: gp-loadfail)
+  if (Q.has('allcars')) n = 0;
+  ls('gp-crash', n ? `${n}:${at}` : null);
+  return n;
+})();
+const SMALL_PHONE = PHONE && Math.min(screen.width, screen.height) < 600;
+const LIGHT = Math.min(3, CRASHES + (SMALL_PHONE ? 1 : 0) + (GPU_LOST ? 1 : 0));
+const CAR_TEX = LIGHT >= 2 ? [256, 128] : LIGHT === 1 ? [384, 192] : [512, 256];
+const CROWD = PHONE ? [1, 0.5, 0.2, 0][LIGHT] : 1;
+const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem || CRASHES >= 3);
+
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
   gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
@@ -446,7 +462,7 @@ function buildWorld() {
   const stands = [];
   buildScenery({ PX, PZ, TX, TZ, LX, LZ, KAP, LD, N, DS, HW, WALL, KERB, PIT, VMAX, track: TRACK, ribbon, canvasTex, noise, idx, add, world, stands });
   // advertising, marshal posts and spectators (trackside.js)
-  trackside = makeTrackside({ PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track: TRACK, canvasTex, idx, world, stands }, PHONE || opts.gfx === 0);
+  trackside = makeTrackside({ PX, PZ, TX, TZ, LX, LZ, KAP, N, DS, HW, WALL, PIT, track: TRACK, canvasTex, idx, world, stands }, PHONE || opts.gfx === 0, CROWD);
   const gc = new THREE.Color(TRACK.ground); groundRGB = [gc.r * 1.15, gc.g * 1.1, gc.b];
   fx.clear();
 }
@@ -464,6 +480,7 @@ camMode = clamp(opts.cam | 0, 0, CAMS.length - 1);
 let wk = null, sess = 'race', sessLaps = 3, sessDur = 0, flag = false;
 let season = null;                              // championship across all circuits
 let sc = null, scAt = Infinity, scUsed = false; // safety car
+let red = null, redUsed = false;                  // red flag
 const timed = () => !!SESS[sess].timed;
 
 function newWeekend(full) {
@@ -564,7 +581,8 @@ function cyclePit() {
   p.pitReq = p.pitReq >= COMPS.length - 1 ? -1 : p.pitReq + 1; p.wantPit = p.pitReq >= 0;
   showMsg(p.wantPit ? `PIT REQUEST · ${COMPS[p.pitReq].n.toUpperCase()}` : 'PIT CANCELLED', 1.2);
 }
-function penalise(sec, why) {
+function penalise(sec, why, c = player) {
+  if (!c.isPlayer) { c.pen += sec; c.lastPen = raceT; showMsg(`${c.code || c.name} · ${sec}s PENALTY · ${why}`, 2.4); return; }
   player.pen += sec; player.lastPen = raceT; showMsg(`${sec}s PENALTY · ${why}`, 2.6, true);
   say('pen', [['ENG', `We have a ${sec} second penalty for ${why.toLowerCase()}. It's added at the end, keep pushing.`]], { prio: 2, cool: 4 });
 }
@@ -784,6 +802,46 @@ function deploySC() {
   showMsg('SAFETY CAR', 2.6, true);
   say('sc', [['ENG', 'Safety car, safety car. No overtaking, keep the tyres warm.']], { prio: 3, cool: 5 });
 }
+// Red flag: a heavy accident stops the race. Everything waits (the field is frozen, as if parked in the pit
+// lane), every car may change tyres, the wrecks are cleared, and the race restarts behind the safety car.
+function redFlag(why) {
+  if (red || redUsed || timed() || state !== 'race' || player.finished) return;
+  const lead = order()[0];
+  if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;    // not on the final lap
+  redUsed = true;
+  if (sc) { scene.remove(sc.car.mesh); sc = null; }
+  red = { t: 0, comp: player.tyre.comp };
+  $('rfWhy').textContent = `The race is suspended after a heavy accident${why ? ' involving ' + why : ''}. The cars wait in the pit lane while the barrier is repaired.`;
+  const box = $('rfTyres'); box.innerHTML = '';
+  COMPS.forEach((t, k) => {
+    const b = document.createElement('button'); b.innerHTML = `<i style="border-color:${t.col}"></i>${t.n}`;
+    b.className = k === red.comp ? 'on' : '';
+    b.onclick = () => { red.comp = k; [...box.children].forEach((x, j) => x.className = j === k ? 'on' : ''); };
+    box.appendChild(b);
+  });
+  show('redFlag', true); showMsg('RED FLAG', 3, true);
+  say('red', [['ENG', 'Red flag, red flag. The race is stopped. Come into the pit lane, we can change tyres.']], { prio: 3, cool: 5 });
+}
+function updateRed(dt) {
+  red.t += dt;
+  const left = Math.max(0, 20 - red.t);
+  $('rfTime').textContent = left > 0 ? `Restart in ${Math.ceil(left)} s` : '';
+  if (left <= 0) endRed();
+}
+function endRed() {
+  if (!red) return;
+  const p = player;
+  if (red.comp !== p.tyre.comp || p.tyre.wear > 0.15) p.tyre = { comp: red.comp, wear: 0 };
+  for (const c of cars) {
+    if (c.dnf) { c.gone = true; c.mesh.visible = false; continue; }
+    if (!c.isPlayer && c.tyre.wear > 0.3) c.tyre = { comp: wx.wet > 0.5 ? 3 : c.tyre.comp === 0 ? 1 : c.tyre.comp, wear: 0 };
+  }
+  red = null; show('redFlag', false);
+  scUsed = false; deploySC();
+  showMsg('RESTART · SAFETY CAR', 2.6, true);
+}
+$('rfGo').onclick = () => endRed();
+
 // ───────────────────────── team radio: race events ─────────────────────────
 const rr = { pos: 0, startPos: 0, start: false, posT: 0, rain: false, tyre: false, fast: 0 };
 function raceRadio(dt) {
@@ -922,7 +980,7 @@ function aiIncident() {
   nextIncident = raceT + 70 + Math.random() * 120;
   const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.finished && !c.dnf && c.dmg.fw < 0.3);
   if (!pool.length || Math.random() < 0.4) return;
-  if (Math.random() < 0.15) { retire(pool[Math.floor(Math.random() * pool.length)], 'ACCIDENT'); if (Math.random() < 0.5) deploySC(); return; }
+  if (Math.random() < 0.15) { const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.6) deploySC(); return; }
   addDamage(pool[Math.floor(Math.random() * pool.length)], 'fw', 0.45 + Math.random() * 0.3);
 }
 function updateSC(dt) {
@@ -973,7 +1031,7 @@ function updatePlayer(p, dt, live) {
   p.lock = !A.abs && brk && vf > 6 && p.brk > 0.5 + 0.5 * Math.min(1, sp / 55) - 0.2 * wx.wet;
   // without traction control, full throttle out of slow corners spins the rears
   const spin = !A.tc && thr && p.onTrack && sp < 34 ? (1 - sp / 34) * (0.3 + Math.abs(p.steer)) * (1 + 0.6 * wx.wet) : 0;
-  const aLat = (p.onTrack ? 20 + 0.22 * sp : p.gravel ? 5 : 11) * (p.onTrack ? grip : 1) * (p.lock ? 0.35 : 1);
+  const aLat = (p.onTrack ? 20 + 0.22 * sp : p.gravel ? 8 : 11) * (p.onTrack ? grip : 1) * (p.lock ? 0.35 : 1);
   p.th += p.steer * (aLat / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
   if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
 
@@ -994,7 +1052,7 @@ function updatePlayer(p, dt, live) {
   p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
   p.ers = clamp(p.ers + (p.boost ? -0.22 : 0.05) * dt, 0, 1);
   const top = ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);
-  if (thr && !p.finished) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
+  if (thr && !p.finished) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
   if (brk || p.finished && vf > top) {
     if (vf > 0.5) vf = Math.max(0, vf - (28 + 0.3 * vf) * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
@@ -1002,8 +1060,8 @@ function updatePlayer(p, dt, live) {
   vf -= (0.0016 * (1 - 0.4 * p.tow) * vf * Math.abs(vf) + Math.sign(vf) * 1.2) * dt;
   if (!thr && !brk && Math.abs(vf) < 0.3) vf = 0;
   if (!p.onTrack && sp > 22) vf -= vf * 1.5 * dt;        // grass is slow
-  if (p.gravel) vf -= (vf * 2.4 + Math.sign(vf) * 7) * dt;   // gravel digs in: the car bogs down fast and barely turns
-  vl *= Math.exp(-(p.onTrack ? 10 * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin) : p.gravel ? 2.2 : 4) * dt);
+  if (p.gravel) vf -= (vf * 0.32 + Math.sign(vf) * 1.5) * dt; // gravel drags: flat out you settle near 90 km/h and can drive back on
+  vl *= Math.exp(-(p.onTrack ? 10 * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin) : p.gravel ? 3 : 4) * dt);
 
   p.vx = fx * vf + lx * vl; p.vz = fz * vf + lz * vl;
   p.x += p.vx * dt; p.z += p.vz * dt; p.v = vf;
@@ -1044,6 +1102,42 @@ function updatePlayer(p, dt, live) {
   p.steerVis = p.steer * (0.34 - 0.2 * Math.min(1, sp / VMAX));
 }
 
+// ───────────────────────── flags for every car ─────────────────────────
+// Yellow: in a marshal's yellow zone. Slow down, no overtaking (passing the stricken car itself is allowed).
+// Blue: a car a lap ahead is closing in behind. Lapped AI cars move off the racing line and lift to let it by.
+// The player is held to the same rules: overtaking under yellow, or holding up a leader under blue for too
+// long, is a 5 second penalty.
+const blocking = o => !o.dnf && !o.gone && !o.pit && !o.isSC && Math.abs(o.v) > 6;
+function carFlags(dt) {
+  const Y = trackside.yellow, race = !timed();
+  for (const c of cars) {
+    if (c.isSC || c.gone || c.dnf) { c.flag = null; continue; }
+    c.flag = !sc && Y[idx(c.prog)] ? 'yellow' : null;
+    c.blueBy = null;
+    if (race && !c.pit) for (const o of cars) { const d = o.prog - c.prog; if (o !== c && !o.dnf && !o.pit && d > N - 60 && d < N) { c.flag = 'blue'; c.blueBy = o; break; } }
+    // no overtaking under yellow or behind the safety car, for anyone: a running car that was ahead (within
+    // ~250 m) and is now behind is a 5 s penalty. Passing a stopped, crashed or pitting car is allowed.
+    const rule = sc && !sc.ending ? 'SC' : c.flag === 'yellow' ? 'Y' : null;
+    if (rule && !c.pit && !c.finished) {
+      const ok = o => o !== c && !o.isSC && !o.dnf && !o.gone && !o.pit && Math.abs(o.v) > (sc ? 12 : 6);
+      if (c.noPass !== rule) { c.noPass = rule; c.npAhead = new Set(); }
+      for (const o of cars) {
+        if (!ok(o)) { c.npAhead.delete(o); continue; }
+        const g = relGap(o, c) * DS;
+        if (g > 1 && g < 250) c.npAhead.add(o);
+        else if (g < -2 && c.npAhead.has(o)) {
+          c.npAhead.delete(o);
+          if (raceT - c.lastPen > 6) penalise(5, rule === 'SC' ? 'OVERTAKING UNDER SAFETY CAR' : 'OVERTAKING UNDER YELLOW', c);
+        } else if (g <= -2 || g >= 250) c.npAhead.delete(o);
+      }
+    } else c.noPass = c.npAhead = null;
+    if (c.isPlayer && state === 'race') {
+      c.blueT = c.flag === 'blue' ? (c.blueT || 0) + dt : 0;
+      if (c.blueT > 14) { c.blueT = 0; penalise(5, 'IGNORING BLUE FLAGS'); }
+    }
+  }
+}
+
 function updateAI(c, dt) {
   if (c.dnf) { updateRetired(c, dt); return; }
   const i = idx(c.prog);
@@ -1051,14 +1145,24 @@ function updateAI(c, dt) {
   const lat = 27 * c.skill * c.skill * g, brake = 34 * c.skill * g;
   let top = ((VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.drsOpen ? 1.06 : 1) + (c.otm ? 2.5 : 0)) * (c.finished ? 0.45 : 1);
   if (sc) top = Math.min(top, 62);
+  if (c.flag === 'yellow') top *= 0.86;                    // lift through the yellow zone
   let vt = cornerSpeed(i, lat, brake, top), tow = 0;
   let target = sc ? 0 : clamp(KAP[(i + 6) % N] * 260 + c.lane, -(HW - 1.6), HW - 1.6);
+  if (c.flag === 'blue') {                                 // move over to the side the leader is not on, and lift
+    const L = c.blueBy, side = L && Math.abs(L.d - c.d) > 0.5 ? Math.sign(c.d - L.d) : (c.d >= 0 ? 1 : -1);
+    target = side * (HW - 1.7);
+    const behind = L ? -relGap(L, c) * DS : 99; vt *= behind < 35 ? 0.78 : 0.92;   // back right off once it is close
+  }
   for (const o of (sc ? [...cars, sc.car] : cars)) {
     if (o === c || o.pit || o.gone) continue;
     const gap = relGap(o, c) * DS;
     // behind the safety car: hold station, no overtaking (a stranded car may still be passed)
     if (sc && gap > 0 && gap < 18 && (o.isSC || o.v > 12)) { vt = Math.min(vt, Math.max(o.v + (gap - 10) * 0.6, 4)); continue; }
     if (gap > 4 && gap < 36 && Math.abs(o.d - c.d) < 1.5) tow = Math.max(tow, 1 - gap / 36);
+    // under yellow: no overtaking, just follow (a stopped or crashed car may be passed)
+    if (c.flag === 'yellow' && blocking(o) && gap > 0 && gap < 16) { vt = Math.min(vt, Math.max(o.v - 0.5 + (gap - 9) * 0.5, 4)); continue; }
+    if (c.flag === 'blue' && o === c.blueBy) continue;      // it's lapping us: let it go
+    if (o.flag === 'blue' && o.blueBy === c && gap > 0) continue;   // lapping them: they're moving aside
     if (gap > -2 && gap < 16 && Math.abs(o.d - c.d) < 2.5) {
       let side = c.d >= o.d ? 1 : -1;
       if (Math.abs(o.d + side * 2.9) > HW - 1.3) side = -side;
@@ -1348,6 +1452,7 @@ function startSession() {
   sessLaps = sess === 'sprint' ? Math.max(1, Math.round(opts.laps / 3)) : opts.laps;
   setWeather();
   buildGrid(sess); planFailures(); findDrsZones(); paused = false;
+  red = null; redUsed = false; show('redFlag', false);
   scUsed = false; scAt = !timed() && sessLaps >= 3 && Math.random() < 0.35 ? (0.25 + 0.4 * Math.random()) * sessLaps * TRACK_LEN / 62 : Infinity;
   show('menu', false); show('results', false); show('pause', false); show('hud', true); applyTouch(); pitPanel(false); $('pitHint').classList.add('hidden'); prevGap.a = prevGap.b = 0;
   $('sess').textContent = (season ? `ROUND ${season.round + 1}/${TRACKS.length} · ` : '') + SESS[sess].name + (wk.full ? ` · ${wk.i + 1}/${wk.list.length}` : '') + ' · ' + TRACK.name.toUpperCase();
@@ -1623,10 +1728,11 @@ function updateCamera(dt) {
 // ───────────────────────── main loop ─────────────────────────
 function step(dt) {
   intro.update(dt);
-  if (trackside && player) marshalFlag = trackside.update(dt, { cars, sc, player, race: state === 'race' && !timed(), racing: state === 'race' && raceT > 8 });
+  if (trackside && player) { marshalFlag = trackside.update(dt, { cars, sc, player, race: state === 'race' && !timed(), racing: state === 'race' && raceT > 8 }); if (state === 'race' && !paused) carFlags(dt); }
   if (state === 'menu') { menuT += dt; return; }
   if (state === 'podium') { podium.update(dt); return; }
   if (paused) return;
+  if (red) { updateRed(dt); return; }
   const p = player;
   if (state === 'countdown') {
     cdT += dt;
@@ -1643,8 +1749,9 @@ function step(dt) {
     if (!T && state === 'race' && raceT > scAt) {   // the safety car comes out for a car that crashed out
       scAt = Infinity;
       const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.dnf && !c.finished);
-      if (pool.length) retire(pool[Math.floor(Math.random() * pool.length)], 'ACCIDENT');
-      deploySC();
+      const v = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+      if (v) retire(v, 'ACCIDENT');
+      if (v && Math.random() < 0.25) redFlag(v.name); else deploySC();
     }
     for (const c of cars) updateAids(c);
     for (const c of cars) {
@@ -1733,7 +1840,7 @@ function frame(now) {
   if (lineMesh) lineMesh.visible = opts.assist.line && state !== 'menu';
   updateEffects(paused ? 0 : dt);
   post.render();
-  if (!bootT) { bootT = now; boot('first frame drawn'); } else if (now - bootT > bootN * 1000 && bootN <= 120) { boot(`running ${bootN}s (${state})`); bootN += 5; }
+  if (!bootT) { bootT = now; boot('first frame drawn'); } else if (now - bootT > bootN * 1000 && !document.hidden) { boot(`running ${bootN}s (${state} · ${TRACK.name}${state === 'race' ? ' · ' + sess : ''})`); bootN += 5; }
 }
 let bootT = 0, bootN = 5;
 
@@ -1761,4 +1868,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
