@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=14';
+import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=15';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
 import { initMenu } from './menu.js?v=9';
@@ -43,6 +43,9 @@ const lowMem = (() => {
   return n >= 2;
 })();
 const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
+// If the device took the graphics memory away last time (black screen), use smaller car textures from then on.
+const GPU_LOST = +(ls('gp-gpulost') || 0);
+const CAR_TEX = GPU_LOST ? [256, 128] : [512, 256];
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
   gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
@@ -83,6 +86,15 @@ const wrapPi = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI)
 
 // ───────────────────────── renderer / scene ─────────────────────────
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: !PHONE });
+// The device can take the graphics memory back (iPad/iPhone under pressure): the 3D view goes black while the
+// game runs on. Say so, remember it (lighter car textures next time) and reload on a tap.
+$('game').addEventListener('webglcontextlost', e => {
+  e.preventDefault(); boot('graphics memory lost'); ls('gp-gpulost', String(GPU_LOST + 1));
+  const d = document.createElement('div'); d.id = 'gpuLost';
+  d.innerHTML = '<b>GRAPHICS RESET</b><p>This device ran short of graphics memory. Tap to reload: the game will use lighter textures.</p>';
+  d.onclick = () => location.reload(); document.body.appendChild(d);
+  paused = true;
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.5, 2][opts.gfx] ?? 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1325,7 +1337,7 @@ function toMenu() {
   show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open();
   setLights(0);
 }
-function startWeekend() { boot('race weekend starting'); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
+function startWeekend() { boot('race weekend starting'); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true, CAR_TEX); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
@@ -1745,8 +1757,8 @@ function onModel(team, done, total) {
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
 }
 // On phones only the player's own team gets its detailed model; the rest keep the built-in design.
-boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE);
+boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE, CAR_TEX);
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

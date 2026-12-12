@@ -126,9 +126,9 @@ function label(text, color, w = 256, h = 128, font = 'italic 800 84px "Arial Nar
 const CAR_LEN = 5.6;
 // Loads the team models in the background, two at a time, starting with `first`.
 // onLoaded(team, done, total) fires as each one finishes, so the game never waits on them.
-// With onlyFirst, loads just `first`. With lite (phones), textures are shrunk to 512 px and geometry is
-// dropped from JS memory once on the GPU: all twelve models at full size run a phone out of memory.
-export async function loadTeamModels(onLoaded = () => {}, first = null, extra = [], onlyFirst = false, lite = false) {
+// With onlyFirst, loads just `first`. With lite (phones), textures are shrunk (tex: [own car, the others], in px)
+// and geometry is dropped from JS memory once on the GPU: all twelve models at full size run a phone out of memory.
+export async function loadTeamModels(onLoaded = () => {}, first = null, extra = [], onlyFirst = false, lite = false, tex = [512, 256]) {
   const todo = (onlyFirst ? [first] : [...TEAMS, ...extra]).filter(t => t && t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
   if (!todo.length) return;
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./node_modules/three/examples/jsm/libs/draco/gltf/'));
@@ -136,7 +136,7 @@ export async function loadTeamModels(onLoaded = () => {}, first = null, extra = 
   const worker = async () => {
     for (let t; (t = todo.shift());) {
       globalThis.boot?.(`loading car model ${t.id}`);
-      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); if (lite) slim(t.glb, 512); } catch (e) { console.warn('Could not load', t.model, e); }
+      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); if (lite) slim(t.glb, t === first ? tex[0] : tex[1]); } catch (e) { console.warn('Could not load', t.model, e); }
       onLoaded(t, ++done, total);
     }
   };
