@@ -23,8 +23,10 @@ const skillAt = i => 0.985 - i * 0.0045;
 // The circuits are drawn at this scale (layouts in TRACKS are in metres before scaling).
 const TRACK_SCALE = 1.35;
 const DIFFS = [{ n: 'Easy', k: 0.9 }, { n: 'Medium', k: 0.955 }, { n: 'Hard', k: 1.0 }];
+// Phones and tablets start on Low graphics: High (2x resolution, 4096 shadows, MSAA) runs them out of memory.
+const PHONE = matchMedia('(pointer: coarse)').matches;
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
-  gfx: 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
+  gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
 const saveOpts = () => { try { localStorage.setItem('gp-opts', JSON.stringify(opts)); } catch (e) { /* private mode */ } };
 // Tyre compounds: g = dry grip, rate = how fast they wear (1 ≈ worn out after one race distance).
@@ -62,7 +64,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrapPi = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 // ───────────────────────── renderer / scene ─────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: !PHONE });
 renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.5, 2][opts.gfx] ?? 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -76,7 +78,7 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 scene.environmentIntensity = 0.55;
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 5000);
-const post = makePost(renderer, scene, camera);
+const post = makePost(renderer, scene, camera, opts.gfx ? 4 : 0);
 const fx = makeParticles(scene);
 function applyGfx() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.5, 2][opts.gfx]));
