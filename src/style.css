@@ -441,3 +441,8 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #rfTyres button.on { border-color: #fff; background: rgba(255, 255, 255, .15); }
 #rfTime { display: block; margin-top: 8px; font-size: 12px; opacity: .6; font-style: normal; }
 @media (max-height: 500px) { .rfFlag { display: none; } .rfCard { padding: 10px 18px; } #rfWhy { margin: 2px 0 6px; font-size: 13px; } }
+
+/* formation lap skip */
+#skipForm { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); pointer-events: auto; background: rgba(11, 13, 18, .7); color: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px; font-weight: 800; letter-spacing: .1em; font-size: 12px; cursor: pointer; }
+#skipForm.hidden { display: none; }
+#msg { display: none !important; }
