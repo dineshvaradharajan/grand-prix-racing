@@ -125,8 +125,9 @@ function label(text, color, w = 256, h = 128, font = 'italic 800 84px "Arial Nar
 const CAR_LEN = 5.6;
 // Loads the team models in the background, two at a time, starting with `first`.
 // onLoaded(team, done, total) fires as each one finishes, so the game never waits on them.
-// With onlyFirst, loads just `first` (phones: all twelve models together run them out of memory).
-export async function loadTeamModels(onLoaded = () => {}, first = null, extra = [], onlyFirst = false) {
+// With onlyFirst, loads just `first`. With lite (phones), textures are shrunk to 512 px and geometry is
+// dropped from JS memory once on the GPU: all twelve models at full size run a phone out of memory.
+export async function loadTeamModels(onLoaded = () => {}, first = null, extra = [], onlyFirst = false, lite = false) {
   const todo = (onlyFirst ? [first] : [...TEAMS, ...extra]).filter(t => t && t.model && !t.glb).sort((a, b) => (b === first) - (a === first));
   if (!todo.length) return;
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./node_modules/three/examples/jsm/libs/draco/gltf/'));
@@ -134,11 +135,34 @@ export async function loadTeamModels(onLoaded = () => {}, first = null, extra = 
   const worker = async () => {
     for (let t; (t = todo.shift());) {
       globalThis.boot?.(`loading car model ${t.id}`);
-      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); } catch (e) { console.warn('Could not load', t.model, e); }
+      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); if (lite) slim(t.glb, 512); } catch (e) { console.warn('Could not load', t.model, e); }
       onLoaded(t, ++done, total);
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all(lite ? [worker()] : [worker(), worker()]);   // one at a time on phones keeps the peak lower
+}
+function slim(obj, max) {
+  const seen = new Set();
+  const free = function () { this.array = null; };
+  obj.traverse(n => {
+    if (!n.isMesh) return;
+    for (const m of [].concat(n.material)) for (const k in m) {
+      const t = m[k];
+      if (!t || !t.isTexture || seen.has(t)) continue;
+      seen.add(t);
+      const im = t.image, w = im && im.width, h = im && im.height;
+      if (!w || !h || Math.max(w, h) <= max) continue;
+      const k2 = max / Math.max(w, h), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k2)); c.height = Math.max(1, Math.round(h * k2));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      if (im.close) im.close();
+      t.image = c; t.needsUpdate = true;
+    }
+    const g = n.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!g.boundingBox) g.computeBoundingBox();
+    for (const a of [...Object.values(g.attributes), g.index]) if (a && a.onUpload && !a.isInterleavedBufferAttribute) a.onUpload(free);
+  });
 }
 // Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN (or cfg.len) long.
 function normalise(obj, cfg) {
