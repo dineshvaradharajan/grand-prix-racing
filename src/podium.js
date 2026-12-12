@@ -1,7 +1,7 @@
 // Podium ceremony after a race: a three-step podium with a backdrop, the top three drivers waving and lifting
 // their trophies, champagne spray, confetti and fireworks, with a slow camera move. All built in code.
 import * as THREE from 'three';
-import { suitMaterials, suitUV } from './suits.js?v=1';
+import { suitMaterials, suitUV } from './suits.js?v=2';
 
 
 export function makePodium({ scene, fx, canvasTex }) {

@@ -4,23 +4,24 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { makeCockpitDriver } from './suits.js?v=2';
 
 // To use a downloaded 3D model for a team, put the .glb in assets/cars/ and add
 //   model: 'assets/cars/<file>.glb'   (and flip: true if the car comes out facing backwards)
 // to that team's line. Teams without a model use the built-in car design below.
 // 2026 grid. Colours approximate each team's livery; names are plain text only (no logos).
 export const TEAMS = [
-  { id: 'ferrari', model: 'assets/cars/ferrari.glb', name: 'Ferrari', primary: '#e10600', secondary: '#141414', accent: '#ffffff', num: 16 },
-  { id: 'mclaren', model: 'assets/cars/mclaren.glb', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 4 },
-  { id: 'redbull', model: 'assets/cars/redbull.glb', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 1 },
-  { id: 'mercedes', model: 'assets/cars/mercedes.glb', name: 'Mercedes', primary: '#c4c9cc', secondary: '#0e0e0e', accent: '#00d7b6', num: 63 },
-  { id: 'aston', model: 'assets/cars/aston.glb', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
-  { id: 'alpine', model: 'assets/cars/alpine.glb', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
-  { id: 'williams', model: 'assets/cars/williams.glb', name: 'Williams', primary: '#0a35b8', secondary: '#061a5c', accent: '#64c4ff', num: 23 },
-  { id: 'rb', model: 'assets/cars/rb.glb', flip: true, name: 'Racing Bulls', primary: '#f2f4f8', secondary: '#1b3fd1', accent: '#e2062c', num: 30 },
-  { id: 'haas', model: 'assets/cars/haas.glb', name: 'Haas', primary: '#f5f5f5', secondary: '#101010', accent: '#e6002b', num: 87 },
-  { id: 'audi', model: 'assets/cars/audi.glb', name: 'Audi', primary: '#b9bec2', secondary: '#151515', accent: '#f50537', num: 27 },
-  { id: 'cadillac', model: 'assets/cars/cadillac.glb', name: 'Cadillac', primary: '#111214', secondary: '#e9e9e9', accent: '#b9bdc4', num: 11 },
+  { id: 'ferrari', seat: [-0.12, 0.87], model: 'assets/cars/ferrari.glb', name: 'Ferrari', primary: '#e10600', secondary: '#141414', accent: '#ffffff', num: 16 },
+  { id: 'mclaren', seat: [-0.24, 0.85], model: 'assets/cars/mclaren.glb', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 4 },
+  { id: 'redbull', seat: [0.0, 0.86], model: 'assets/cars/redbull.glb', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 1 },
+  { id: 'mercedes', seat: [-0.18, 0.9], model: 'assets/cars/mercedes.glb', name: 'Mercedes', primary: '#c4c9cc', secondary: '#0e0e0e', accent: '#00d7b6', num: 63 },
+  { id: 'aston', seat: [-0.06, 0.86], model: 'assets/cars/aston.glb', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
+  { id: 'alpine', seat: [-0.1, 0.86], model: 'assets/cars/alpine.glb', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
+  { id: 'williams', seat: [-0.16, 0.81], model: 'assets/cars/williams.glb', name: 'Williams', primary: '#0a35b8', secondary: '#061a5c', accent: '#64c4ff', num: 23 },
+  { id: 'rb', seat: [-0.14, 0.81], model: 'assets/cars/rb.glb', flip: true, name: 'Racing Bulls', primary: '#f2f4f8', secondary: '#1b3fd1', accent: '#e2062c', num: 30 },
+  { id: 'haas', seat: [0.02, 0.86], model: 'assets/cars/haas.glb', name: 'Haas', primary: '#f5f5f5', secondary: '#101010', accent: '#e6002b', num: 87 },
+  { id: 'audi', seat: [-0.18, 0.87], model: 'assets/cars/audi.glb', name: 'Audi', primary: '#b9bec2', secondary: '#151515', accent: '#f50537', num: 27 },
+  { id: 'cadillac', seat: [-0.22, 0.86], model: 'assets/cars/cadillac.glb', name: 'Cadillac', primary: '#111214', secondary: '#e9e9e9', accent: '#b9bdc4', num: 11 },
 ];
 for (const t of TEAMS) t.chip = lum(t.primary) < 0.06 ? t.secondary : t.primary;
 
@@ -233,10 +234,8 @@ function teamAssets(team) {
   plate(L, P, [[-0.75, 0.9], [-2.2, 0.86], [-2.25, 0.5], [-1.2, 0.7]], 0, 0.012);                          // shark fin
   add(L, new THREE.BoxGeometry(0.07, 0.11, 0.03), '#ff1010', move(0, 0.36, -2.38));                        // rain light
 
-  // cockpit, driver, halo, camera pod
+  // cockpit, halo, camera pod (the driver is added in buildCar)
   add(L, new THREE.SphereGeometry(1, 20, 12), '#050506', mul(move(0, 0.665, 0.28), M().makeScale(0.2, 0.09, 0.44)));
-  add(L, new THREE.SphereGeometry(0.125, 20, 14), A === P ? '#ffffff' : A, move(0, 0.73, 0.16));
-  add(L, new THREE.BoxGeometry(0.2, 0.05, 0.07), '#050506', mul(move(0, 0.735, 0.262), M().makeRotationX(-0.25)));   // visor
   tube(L, S === CARBON ? '#1d1f24' : S, [[-0.25, 0.68, -0.32], [-0.275, 0.79, 0.2], [-0.16, 0.835, 0.66], [0, 0.85, 0.8], [0.16, 0.835, 0.66], [0.275, 0.79, 0.2], [0.25, 0.68, -0.32]], 0.034);
   rod(L, S === CARBON ? '#1d1f24' : S, [0, 0.85, 0.8], [0, 0.55, 1.0], 0.03);
   add(L, new THREE.BoxGeometry(0.05, 0.05, 0.2), A, move(0, 0.99, -0.3));
@@ -261,16 +260,27 @@ function teamAssets(team) {
   return a;
 }
 
-// Returns { group, wheels:[{pivot, mesh}], } — front two pivots steer, every mesh spins about X.
-export function buildCar(team) {
+// Returns { group, body, wheels:[{pivot, mesh}], driver } — front two pivots steer, every mesh spins about X;
+// driver is the seated figure (null without one).
+// Helmet centre for the seated driver: [z, y]. Each detailed model's seat (TEAMS) was measured: z from its
+// roll hoop, y about 6 cm above its cockpit rim.
+const BUILT_IN_HEAD = [0.16, 0.73];
+function seatDriver(body, team, driver, head) {
+  if (!driver || team.id === 'sc') return null;
+  const d = makeCockpitDriver(team, driver); d.position.set(0, head[1], head[0]); body.add(d);
+  return d;
+}
+export function buildCar(team, driver = null) {
   if (team.glb) {
     const group = new THREE.Group(), body = new THREE.Group();
     body.add(team.glb.clone(true)); group.add(body);
-    return { group, body, wheels: [] };
+    const drv = seatDriver(body, team, driver, team.seat || BUILT_IN_HEAD);
+    return { group, body, wheels: [], driver: drv };
   }
   const a = teamAssets(team), group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   const shell = new THREE.Mesh(a.body, paint); shell.castShadow = true; body.add(shell);
+  const drv = seatDriver(body, team, driver, BUILT_IN_HEAD);
 
   const num = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), a.num);
   num.rotation.set(-Math.PI / 2 + 0.2, 0, Math.PI); num.position.set(0, 0.552, 1.45); body.add(num);
@@ -287,6 +297,6 @@ export function buildCar(team) {
     const mesh = new THREE.Mesh(geo, rubber); mesh.castShadow = true;
     pivot.add(mesh); group.add(pivot); wheels.push({ pivot, mesh, front: z > 0 });
   }
-  return { group, body, wheels };
+  return { group, body, wheels, driver: drv };
 }
 export const WHEEL_RADIUS = TYRE_R;

@@ -92,3 +92,45 @@ export function suitMaterials(team) {
   cache.set(team.id, mats);
   return mats;
 }
+
+// A seated driver for the cockpit: helmet in the driver's colours, shoulders and arms in the team suit, gloves
+// on the wheel. The origin is the helmet centre; +z is towards the nose. Geometry is shared by every car.
+const G = {};
+const geo = () => G.helmet ? G : Object.assign(G, {
+  helmet: new THREE.SphereGeometry(0.13, 18, 14),
+  stripe: new THREE.TorusGeometry(0.128, 0.014, 6, 24),
+  visor: new THREE.BoxGeometry(0.2, 0.06, 0.1),
+  hans: new THREE.BoxGeometry(0.3, 0.06, 0.16),
+  torso: suitUV(new THREE.CapsuleGeometry(0.16, 0.34, 4, 12)),
+  arm: suitUV(new THREE.CapsuleGeometry(0.05, 0.3, 4, 8)),
+  glove: new THREE.SphereGeometry(0.05, 10, 8),
+});
+const helmets = new Map();
+function helmetMats(d) {
+  if (helmets.has(d.code)) return helmets.get(d.code);
+  const m = { base: new THREE.MeshStandardMaterial({ color: d.helmet[0], roughness: 0.25, metalness: 0.15 }),
+    stripe: new THREE.MeshStandardMaterial({ color: d.helmet[1], roughness: 0.35 }),
+    visor: new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.08, metalness: 0.7 }),
+    hans: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.6 }) };
+  helmets.set(d.code, m);
+  return m;
+}
+export function makeCockpitDriver(team, driver) {
+  const g = geo(), s = suitMaterials(team), h = helmetMats(driver), grp = new THREE.Group();
+  const add = (geom, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geom, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); grp.add(m); return m; };
+  add(g.helmet, h.base, 0, 0, 0).scale.set(1, 1.02, 1.12);
+  add(g.stripe, h.stripe, 0, 0.055, 0, Math.PI / 2).scale.set(0.93, 1.05, 1);
+  add(g.visor, h.visor, 0, 0.0, 0.1, -0.15);
+  add(g.hans, h.hans, 0, -0.14, -0.04);
+  // reclined torso: shoulders under the helmet, hips forward and down
+  add(g.torso, s.torso, 0, -0.33, 0.12, 1.05);
+  // arms from the shoulders forward to the wheel
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Vector3(sx * 0.16, -0.24, 0.02), wh = new THREE.Vector3(sx * 0.12, -0.25, 0.46);
+    const mid = sh.clone().add(wh).multiplyScalar(0.5), dir = wh.clone().sub(sh);
+    const arm = add(g.arm, s.arm, mid.x, mid.y, mid.z);
+    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    add(g.glove, s.glove, wh.x, wh.y, wh.z);
+  }
+  return grp;
+}

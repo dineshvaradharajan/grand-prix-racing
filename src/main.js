@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=12';
+import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=14';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=9';
 import { initMenu } from './menu.js?v=9';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
-import { makePodium } from './podium.js?v=10';
+import { makePodium } from './podium.js?v=11';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
@@ -482,8 +482,8 @@ function buildGrid(kind = 'menu') {
   if (menu) { if (myBox) { scene.remove(myBox); myBox = null; } } else buildMyBox(me.team);
 }
 function newCar(team, prog, lane, isPlayer, skill, entry = null) {
-  const built = buildCar(team), drv = driverOf(team, entry ? entry.k : 0);
-  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, css: team.chip,
+  const drv = driverOf(team, entry ? entry.k : 0), built = buildCar(team, team.id === 'sc' ? null : drv);
+  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, drv3d: built.driver, css: team.chip,
     prog, d: lane, lane: lane * 0.5, v: 0, x: 0, z: 0, th: 0, vx: 0, vz: 0, steer: 0, steerVis: 0,
     ti: 0, sPrev: 0, finished: false, finishT: 0, ers: 1, boost: false, onTrack: true, roll: 0,
     lapCount: Math.floor(prog / N), lapT: 0, last: 0, best: 0, valid: true,
@@ -1412,6 +1412,8 @@ function updateCamera(dt) {
     camera.position.copy(camPos); camera.lookAt(look);
     camera.fov += (fov - camera.fov) * Math.min(1, 5 * dt); camera.updateProjectionMatrix();
   }
+  // the cockpit camera sits where the player's own helmet is, so hide that driver while driving on it
+  if (p && p.drv3d) p.drv3d.visible = camMode !== 2 || state === 'menu' || state === 'podium';
   sky.position.copy(camera.position);
   sun.target.position.set(p.x, 0, p.z); sun.position.set(p.x + SUN_OFF.x, SUN_OFF.y, p.z + SUN_OFF.z);
 }
@@ -1533,8 +1535,8 @@ function onModel(team, done, total) {
   const swap = sc && sc.car.team === team ? [...cars, sc.car] : cars;
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);
-    const built = buildCar(team);
-    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels;
+    const built = buildCar(team, c.driver);
+    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels; c.drv3d = built.driver;
     scene.add(c.mesh); place(c, 0);
   }
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
