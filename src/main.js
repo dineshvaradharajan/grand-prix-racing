@@ -13,7 +13,7 @@ import { makeTrackside } from './trackside.js?v=10';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
-const HW = 8.5;                 // track half-width (17 m wide)
+const HW = 11;                  // track half-width (22 m wide)
 const KERB = 1.4;
 const WALL = 11;                // run-off width from track edge to barrier
 const VMAX = 92;                // m/s  (~330 km/h)
@@ -70,6 +70,9 @@ const saveOpts = () => { try { localStorage.setItem('gp-opts', JSON.stringify(op
 const COMPS = [
   { n: 'Soft', l: 'S', col: '#ff3b30', g: 1.035, rate: 1.6 }, { n: 'Medium', l: 'M', col: '#ffd23c', g: 1, rate: 1.05 },
   { n: 'Hard', l: 'H', col: '#f2f2f2', g: 0.97, rate: 0.75 }, { n: 'Wet', l: 'W', col: '#3ab7ff', g: 0.88, rate: 1 }];
+// Tyre temperature windows (°C): full grip inside, less when cold or overheating. heat: how fast each compound warms.
+const TWIN = [{ lo: 85, hi: 105, heat: 1.12 }, { lo: 90, hi: 110, heat: 1 }, { lo: 95, hi: 115, heat: 0.9 }, { lo: 45, hi: 70, heat: 0.85 }];
+const BLANKET = [70, 70, 70, 50];                  // fitted straight from the tyre blankets
 // Pit lane, in track samples relative to the start line: auto = where the car is taken over, in/out = speed-limited lane, box = where it stops.
 const PIT = { auto: -80, in: -50, box: -15, out: 35, end: 48, side: 1, d: HW + 6, v: 22, gap: 3.4 };   // gap: samples between team boxes (~10 m)
 const crewsOut = [];                               // crews still animating after their car has left
@@ -91,7 +94,7 @@ function gripOf(c) {
   const wear = 1 - 0.12 * w * w - Math.max(0, w - 0.85) * 1.4;
   const water = c.tyre.comp === 3 ? 1 - 0.1 * wx.wet : 1 - 0.42 * wx.wet;
   const d = c.dmg, dmg = d ? 1 - 0.3 * d.fw - 0.12 * d.floor - 0.1 * d.rw : 1;
-  return k.g * wear * water * dmg;
+  return k.g * wear * water * dmg * tempGrip(c);
 }
 // A grand prix weekend: timed practice and qualifying, then a short sprint and the race (both gridded by qualifying).
 const SESS = { practice: { name: 'PRACTICE', timed: 180 }, quali: { name: 'QUALIFYING', timed: 90 }, sprint: { name: 'SPRINT' }, race: { name: 'RACE' } };
@@ -924,10 +927,38 @@ function aiPitChoice(c) {
   const worn = c.tyre.wear > (sc ? 0.45 : 0.72);
   return worn && !onWets ? (left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0) : worn ? 3 : -1;
 }
+// ───────────────────────── tyre temperatures ─────────────────────────
+// Four tyres, front-left, front-right, rear-left, rear-right. Each one heats from rolling, cornering (the outside
+// tyres most), braking (the fronts) and accelerating (the rears), and sliding off the track; it cools in the air
+// (faster at speed) and much faster on a wet track. Fresh tyres come off the blankets at BLANKET °C.
+const temps = c => c.tyre.t || (c.tyre.t = Array(4).fill(BLANKET[c.tyre.comp]));
+function tyreHeat(c, dt) {
+  if (c.isSC || c.gone || dt <= 0) return;
+  const T = temps(c), w = TWIN[c.tyre.comp], v = Math.abs(c.v);
+  const yaw = c.tthPrev === undefined ? 0 : wrapPi(c.th - c.tthPrev) / dt;
+  const lat = clamp(v * yaw, -50, 50), lon = c.tvPrev === undefined ? 0 : clamp((c.v - c.tvPrev) / dt, -60, 40);
+  c.tthPrev = c.th; c.tvPrev = c.v;
+  const amb = 30 - 12 * wx.wet, slide = c.isPlayer && !c.onTrack ? 6 : 0;
+  for (let i = 0; i < 4; i++) {
+    const right = i & 1, front = i < 2, outer = lat > 0 ? right : !right;
+    const heat = (0.03 * v + 0.16 * Math.abs(lat) * (outer ? 1.5 : 0.5)
+      + (lon < 0 ? 0.12 * -lon * (front ? 1.3 : 0.7) : 0.06 * lon * (front ? 0.2 : 1.2)) + slide + (c.lock && front ? 4 : 0)) * w.heat;
+    const cool = (T[i] - amb) * (0.006 + 0.0011 * v + 0.02 * wx.wet);
+    T[i] += (heat - cool) * 0.5 * dt;
+  }
+}
+// grip from temperature: up to 16% down when stone cold, 14% when cooked
+function tempGrip(c) {
+  if (!c.tyre?.t) return 1;
+  const w = TWIN[c.tyre.comp]; let g = 0;
+  for (const t of c.tyre.t) g += t < w.lo ? Math.max(0.84, 1 - 0.0045 * (w.lo - t)) : t > w.hi ? Math.max(0.86, 1 - 0.004 * (t - w.hi)) : 1;
+  return g / 4;
+}
+const avgTemp = c => { const T = temps(c); return (T[0] + T[1] + T[2] + T[3]) / 4; };
 // Tyre wear: COMPS.rate = 1 means worn out after one race distance; wets on a dry track and locked wheels eat them faster.
 function wearTyres(c, dt) {
   const k = COMPS[c.tyre.comp], dist = Math.max(3, opts.laps) * TRACK_LEN;
-  const f = (c.tyre.comp === 3 ? 1 + 2.5 * (1 - wx.wet) : 1) * (c.lock ? 4 : 1);
+  const f = (c.tyre.comp === 3 ? 1 + 2.5 * (1 - wx.wet) : 1) * (c.lock ? 4 : 1) * (1 + 0.03 * Math.max(0, avgTemp(c) - TWIN[c.tyre.comp].hi));   // overheating eats them
   c.tyre.wear = Math.min(1, c.tyre.wear + k.rate * f * Math.abs(c.v) * dt / dist);
 }
 
@@ -1267,9 +1298,9 @@ function carFlags(dt) {
     if (race && !c.pit) for (const o of cars) { const d = o.prog - c.prog; if (o !== c && !o.dnf && !o.pit && d > N - 60 && d < N) { c.flag = 'blue'; c.blueBy = o; break; } }
     // no overtaking under yellow or behind the safety car, for anyone: a running car that was ahead (within
     // ~250 m) and is now behind is a 5 s penalty. Passing a stopped, crashed or pitting car is allowed.
-    const rule = sc && !sc.ending ? 'SC' : c.flag === 'yellow' ? 'Y' : null;
+    const rule = sc ? 'SC' : c.flag === 'yellow' ? 'Y' : null;   // the SC rule holds until it is in the pits
     if (rule && !c.pit && !c.finished) {
-      const ok = o => o !== c && !o.isSC && !o.dnf && !o.gone && !o.pit && Math.abs(o.v) > (sc ? 12 : 6);
+      const ok = o => o !== c && !o.isSC && !o.dnf && !o.gone && !o.pit && Math.abs(o.v) > (sc ? 2 : 6);   // only a stopped car may be passed
       if (c.noPass !== rule) { c.noPass = rule; c.npAhead = new Set(); }
       for (const o of cars) {
         if (!ok(o)) { c.npAhead.delete(o); continue; }
@@ -1310,7 +1341,11 @@ function updateAI(c, dt) {
     if (o === c || o.pit || o.gone) continue;
     const gap = relGap(o, c) * DS;
     // behind the safety car: hold station, no overtaking (a stranded car may still be passed)
-    if (sc && gap > 0 && gap < 18 && (o.isSC || o.v > 12)) { vt = Math.min(vt, Math.max(o.v + (gap - 10) * 0.6, 4)); continue; }
+    // queue behind every running car, however slow, braking in time to keep ~10 m
+    if (sc && gap > 0 && gap < 120 && (o.isSC || (!o.dnf && o.v > 2))) {
+      vt = Math.min(vt, Math.sqrt(Math.max(0, o.v * o.v + 2 * 24 * (gap - 11))), gap < 30 ? Math.max(0, o.v + (gap - 10) * 0.6) : Infinity);
+      continue;
+    }
     if (gap > 4 && gap < 36 && Math.abs(o.d - c.d) < 1.5) tow = Math.max(tow, 1 - gap / 36);
     // under yellow: no overtaking, just follow (a stopped or crashed car may be passed)
     if (c.flag === 'yellow' && blocking(o) && gap > 0 && gap < 16) { vt = Math.min(vt, Math.max(o.v - 0.5 + (gap - 9) * 0.5, 4)); continue; }
@@ -1437,8 +1472,24 @@ const tyreEls = [...$('tyreCar').querySelectorAll('i')];
 const wearCol = w => w > 0.8 ? '#e10600' : w > 0.55 ? '#ffd23c' : '#2bd66b';
 const gapTxt = g => g >= 60 ? '1 LAP' : g.toFixed(1) + 's';   // the caller adds the + or −
 const prevGap = { a: 0, b: 0 };
+function tyreRadio(p, dt) {
+  if (state !== 'race' || p.pit || p.finished || p.dnf) return;
+  const w = TWIN[p.tyre.comp], a = avgTemp(p);
+  p.hotT = a > w.hi + 10 ? (p.hotT || 0) + dt : 0;
+  if (p.hotT > 5) { p.hotT = -20; say('hot', [['ENG', pick(['Tyres are overheating. Manage them, smooth on the throttle.', 'The tyres are too hot, back off a little in the corners.'])], ['DRV', 'Copy.']], { prio: 1, cool: 45 }); }
+  const cold = a < w.lo - 15 && p.v > 15 && (!sc || sc.ending);
+  p.coldT = cold ? (p.coldT || 0) + dt : 0;
+  if (p.coldT > 4) { p.coldT = -25; say('cold', [['ENG', sc ? 'Tyres are cold for the restart. Weave, get heat in them.' : 'Tyres are still cold, careful, there is not much grip yet.']], { prio: 1, cool: 40 }); }
+}
+function tyreHUD(p) {
+  const T = temps(p), w = TWIN[p.tyre.comp], cells = $('tyreTemp').querySelectorAll('i');
+  for (let k = 0; k < 4; k++) {
+    const t = T[k]; cells[k].textContent = Math.round(t);
+    cells[k].className = t < w.lo - 15 ? 'cold' : t < w.lo ? 'cool' : t <= w.hi ? 'ok' : t <= w.hi + 12 ? 'warm' : 'hot';
+  }
+}
 function updateHUD(dt) {
-  if (player) sectorHUD(player);
+  if (player) { sectorHUD(player); tyreHUD(player); tyreRadio(player, dt); }
   const p = player, kmh = Math.abs(p.v) * 3.6, mph = opts.units === 1;
   const gf = clamp(Math.abs(p.v) / (VMAX + 8), 0, 0.999) * 8, gear = Math.floor(gf) + 1, rpm = 0.3 + 0.7 * (gf - Math.floor(gf));
   $('speed').textContent = Math.round(mph ? kmh * 0.6214 : kmh);
@@ -1670,7 +1721,7 @@ function updateFormation(dt) {
   form.t += dt;
   if (!p.parked && (p.slotProg + N - p.prog) * DS < 120) { p.autoPark = true; }
   if (p.autoPark) parkStep(p, dt); else updatePlayer(p, dt, true);
-  for (const c of cars) if (!c.isPlayer) formationAI(c, dt);
+  for (const c of cars) { if (!c.isPlayer) formationAI(c, dt); tyreHeat(c, dt); }
   if (!p.autoPark) collide(p);
   if (form.t > 6 && !form.said) { form.said = true; say('form', [['ENG', 'Formation lap. Weave to get heat in the tyres, do some practice starts. No overtaking.'], ['DRV', 'Copy.']], { prio: 1 }); }
   if (p.autoPark && !form.parkSaid) { form.parkSaid = true; say('formPark', [['ENG', 'Line up in your grid box. We take it from here.']], { prio: 1 }); }
@@ -2061,7 +2112,7 @@ function step(dt) {
     for (const c of cars) updateAids(c);
     for (const c of cars) {
       if (!T && state === 'race' && !c.dnf && !c.pit && c.prog >= c.failAt) retire(c, FAILURES[Math.floor(Math.random() * FAILURES.length)]);
-      wearTyres(c, dt);
+      wearTyres(c, dt); tyreHeat(c, dt);
       // pit entry: the car is taken over as it passes the pit entry point with a stop requested
       const s = relS(c.prog);
       if (c.isPlayer && !c.pit && !c.finished && !c.dnf && state === 'race' && c.v > 1 && inPitEntry(c)) enterPit(c, c.wantPit ? c.pitReq : null);
@@ -2177,4 +2228,4 @@ boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadT
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

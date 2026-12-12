@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=24">
+<link rel="stylesheet" href="./src/style.css?v=25">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -112,11 +112,15 @@
     <div id="sess"></div>
     <div id="gaps"><span id="gapA"></span><span id="gapB"></span></div>
     <div id="flagBar" class="hidden"></div>
-    <!-- sector times: purple = fastest of anyone, green = personal best, yellow = slower than your best -->
-    <div id="sectors"><div data-s="0"><small>S1</small><b>–</b></div><div data-s="1"><small>S2</small><b>–</b></div><div data-s="2"><small>S3</small><b>–</b></div></div>
   </div>
   <!-- top right: track map -->
   <div id="mapBox"><canvas id="minimap" width="220" height="170"></canvas></div>
+  <!-- right column under the map: sector times (purple = fastest of anyone, green = personal best, yellow = slower)
+       and the four tyre temperatures (blue cold, green in the window, orange warm, red overheating) -->
+  <div id="rightCol">
+    <div id="sectors"><div data-s="0"><small>S1</small><b>–</b></div><div data-s="1"><small>S2</small><b>–</b></div><div data-s="2"><small>S3</small><b>–</b></div></div>
+    <div id="tyreTemp"><small>TYRE TEMP °C</small><div class="tt"><i></i><i></i><u></u><i></i><i></i></div></div>
+  </div>
   <!-- bottom centre: cluster -->
   <div id="cluster">
     <div id="leds"></div>
@@ -221,7 +225,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=47"></script>
+<script type="module" src="./src/main.js?v=48"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -468,3 +468,22 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #limBtn.hidden { display: none; }
 @keyframes limBlink { to { border-color: rgba(255, 59, 59, .25); } }
 @media (max-height: 520px) { #limBtn { width: 66px; height: 66px; bottom: 150px; font-size: 9px; } }
+
+/* right column under the map: sectors + tyre temperatures */
+#rightCol { position: absolute; right: 18px; top: 210px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#rightCol #sectors div { width: 62px; }
+#tyreTemp { background: var(--panel); border-radius: 6px; padding: 5px 8px 7px; text-align: center; }
+#tyreTemp small { display: block; font-size: 9px; letter-spacing: .14em; opacity: .7; margin-bottom: 4px; }
+#tyreTemp .tt { position: relative; display: grid; grid-template-columns: 38px 38px; column-gap: 26px; row-gap: 14px; }
+#tyreTemp .tt u { position: absolute; left: 50%; top: 4px; bottom: 4px; width: 14px; transform: translateX(-50%); border-radius: 7px 7px 4px 4px; background: rgba(255, 255, 255, .22); }
+#tyreTemp i { font-style: normal; font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; padding: 5px 0; border-radius: 5px; background: #444; color: #fff; }
+#tyreTemp i.cold { background: #2a6fdb; } #tyreTemp i.cool { background: #3aa7e0; }
+#tyreTemp i.ok { background: #14a04f; } #tyreTemp i.warm { background: #f08c00; } #tyreTemp i.hot { background: #e0262a; }
+@media (max-width: 900px) { #rightCol { top: 148px; } }
+@media (max-height: 520px) {
+  #rightCol { top: 150px; right: 12px; gap: 4px; }
+  #rightCol #sectors div { width: 48px; }
+  #tyreTemp { padding: 3px 6px 5px; } #tyreTemp .tt { grid-template-columns: 30px 30px; column-gap: 18px; row-gap: 8px; }
+  #tyreTemp i { font-size: 11px; padding: 3px 0; }
+  #limBtn { right: 110px; bottom: 112px; }
+}
