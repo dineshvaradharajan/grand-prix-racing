@@ -459,3 +459,12 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #sectors .green { background: #12a150; border-bottom-color: #4dea8f; }
 #sectors .yellow { background: #d9a400; border-bottom-color: #ffe066; color: #111; }
 @media (max-height: 520px) { #sectors div { width: 58px; padding: 2px 4px 3px; } #sectors b { font-size: 12px; } #sectors small { font-size: 8px; } }
+
+/* pit limiter */
+#limBtn { position: absolute; right: 18px; bottom: 190px; width: 84px; height: 84px; border-radius: 50%; pointer-events: auto; cursor: pointer; background: rgba(11, 13, 18, .8); color: #fff; border: 3px solid #ff3b3b; font-weight: 800; font-size: 11px; letter-spacing: .08em; line-height: 1.2; animation: limBlink .6s infinite alternate; }
+#limBtn i { display: block; width: 12px; height: 12px; margin: 0 auto 4px; border-radius: 50%; background: #552; }
+#limBtn.on { border-color: #ffd400; animation: none; }
+#limBtn.on i { background: #ffd400; box-shadow: 0 0 10px #ffd400; }
+#limBtn.hidden { display: none; }
+@keyframes limBlink { to { border-color: rgba(255, 59, 59, .25); } }
+@media (max-height: 520px) { #limBtn { width: 66px; height: 66px; bottom: 150px; font-size: 9px; } }

@@ -8,7 +8,7 @@ import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
 import { makeRadio } from './radio.js?v=9';
 import { makePodium } from './podium.js?v=11';
 import { makeIntro } from './intro.js?v=4';
-import { makePitCrew } from './pitcrew.js?v=1';
+import { makePitCrew } from './pitcrew.js?v=2';
 import { makeTrackside } from './trackside.js?v=10';
 
 // ───────────────────────── config ─────────────────────────
@@ -71,7 +71,8 @@ const COMPS = [
   { n: 'Soft', l: 'S', col: '#ff3b30', g: 1.035, rate: 1.6 }, { n: 'Medium', l: 'M', col: '#ffd23c', g: 1, rate: 1.05 },
   { n: 'Hard', l: 'H', col: '#f2f2f2', g: 0.97, rate: 0.75 }, { n: 'Wet', l: 'W', col: '#3ab7ff', g: 0.88, rate: 1 }];
 // Pit lane, in track samples relative to the start line: auto = where the car is taken over, in/out = speed-limited lane, box = where it stops.
-const PIT = { auto: -80, in: -50, box: -15, out: 35, end: 48, side: 1, d: HW + 6, v: 22 };
+const PIT = { auto: -80, in: -50, box: -15, out: 35, end: 48, side: 1, d: HW + 6, v: 22, gap: 3.4 };   // gap: samples between team boxes (~10 m)
+const crewsOut = [];                               // crews still animating after their car has left
 const ASSISTS = [['brake', 'Braking'], ['steer', 'Steering'], ['abs', 'ABS'], ['tc', 'Traction'], ['line', 'Racing line']];
 const CAMS = ['CHASE', 'FAR CHASE', 'COCKPIT', 'T-CAM', 'TV', 'NOSE', 'HELICOPTER'];
 // Safety car: a road-car model, so it keeps its real length (about 4.6 m) rather than being scaled to a grand prix car.
@@ -397,7 +398,7 @@ function buildWorld() {
       board.rotation.y = Math.atan2(TX[i], TZ[i]) + Math.PI; world.add(board);
     }
     // one garage per team: a door panel and a name board in team colours over each box, and a solid box on the lane
-    const bayW = 2.4 * DS - 0.7, face = B_GARAGE - 0.04;
+    const bayW = PIT.gap * DS - 0.7, face = B_GARAGE - 0.04;
     const edge = new THREE.MeshBasicMaterial({ color: 0xffffff });
     for (const t of TEAMS) {
       const sAt = boxAt(t), bi = idx(Math.round(sAt)), yaw = Math.atan2(-ps * LX[bi], -ps * LZ[bi]);
@@ -496,7 +497,7 @@ function newWeekend(full) {
 }
 // kind: 'menu' (showroom grid) or a session id. Timed sessions spread the cars round the lap; races use the grid order.
 function buildGrid(kind = 'menu') {
-  for (const c of cars) { scene.remove(c.mesh); if (c.pit?.crew) scene.remove(c.pit.crew.group); }
+  for (const o of crewsOut) scene.remove(o.crew.group); crewsOut.length = 0; for (const c of cars) { scene.remove(c.mesh); if (c.pit?.crew) scene.remove(c.pit.crew.group); }
   if (sc) { scene.remove(sc.car.mesh); sc = null; }
   cars = [];
   const me = myEntry(), menu = kind === 'menu' || !wk;
@@ -584,6 +585,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC') nextCam(1);
   if ((e.code === 'Enter' || e.code === 'Space') && state === 'podium') endPodium();
   if (e.code === 'KeyQ') cyclePit();
+  if (e.code === 'KeyL' && state === 'race') toggleLimiter();
   if (e.code === 'KeyM') muted = !muted;
   if (e.code === 'KeyR' && state === 'race' && !player.pit) resetPlayer();
   if ((e.code === 'KeyP' || e.code === 'Escape') && (state === 'race' || state === 'countdown' || state === 'formation')) setPaused(!paused);
@@ -627,6 +629,8 @@ const PEN_RADIO = {
     ['Five seconds for passing under the safety car. No more overtaking until the restart.', 'Understood, sorry.']],
   'OVERTAKING UNDER YELLOW': [['Penalty, five seconds. You overtook under yellow flags.', "I didn't see the flag!"],
     ['Five seconds for overtaking under yellow. Lift in the yellow zones.', 'Copy.']],
+  'PIT LANE SPEEDING': [["Five second penalty, speeding in the pit lane. Limiter on before the white line next time.", 'Copy. I hit the button late.'],
+    ['Speeding in the pit lane, five seconds. The limiter has to be on all the way to the exit line.', 'Ugh. Understood.']],
   'IGNORING BLUE FLAGS': [["Five seconds for ignoring blue flags. When you see blue, let them through.", 'They were too far back to move over!'],
     ['The stewards have given us five seconds for blue flags. Let the leaders past.', 'Copy, copy.']],
 };
@@ -636,7 +640,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 // stewards hand out grid penalties for the next race start: an unserved time penalty (retired with it), three
 // or more penalties in one race, a new power unit after an engine failure, and 12 licence points (that would be
 // a race ban; here it means the back of the grid, and the points are wiped).
-const LIC_PTS = { 'OVERTAKING UNDER YELLOW': 3, 'CAUSING A COLLISION': 2, 'OVERTAKING UNDER SAFETY CAR': 2, 'PASSING THE SAFETY CAR': 2, 'IGNORING BLUE FLAGS': 1, 'TRACK LIMITS': 1 };
+const LIC_PTS = { 'PIT LANE SPEEDING': 0, 'OVERTAKING UNDER YELLOW': 3, 'CAUSING A COLLISION': 2, 'OVERTAKING UNDER SAFETY CAR': 2, 'PASSING THE SAFETY CAR': 2, 'IGNORING BLUE FLAGS': 1, 'TRACK LIMITS': 1 };
 const licence = (() => { try { return JSON.parse(ls('gp-licence') || '{}'); } catch (e) { return {}; } })();
 const saveLicence = () => ls('gp-licence', JSON.stringify(licence));
 const gridPen = {};            // entry id → { places, why: [] }, waiting for the next race start
@@ -737,7 +741,7 @@ function damageRadio(part, a, b) {
 // ───────────────────────── pit stops ─────────────────────────
 // A car in the pits is driven along the lane: ramp out to the lane, 80 km/h limit, stop in the box, change tyres, rejoin.
 const smooth = t => t * t * (3 - 2 * t);
-const boxAt = team => PIT.box + (TEAMS.indexOf(team) - (TEAMS.length - 1) / 2) * 2.4;   // one box per team along the lane
+const boxAt = team => PIT.box + (TEAMS.indexOf(team) - (TEAMS.length - 1) / 2) * PIT.gap;   // one box per team along the lane
 // The tyre the pit wall suggests: wets in the wet, otherwise the hardest one that still makes sense for the laps left.
 function recTyre(c) {
   if (wx.wet > 0.45 || wx.target > 0.6) return 3;
@@ -748,9 +752,9 @@ function recTyre(c) {
 // comp = null: the player drove in without choosing; the tyre is picked in the box.
 function enterPit(c, comp) {
   const s = relS(c.prog);
-  c.pit = { ph: 'in', t: 0, total: 1, comp, d0: c.d, s0: Math.min(s, PIT.in - 12), wait: 0, crew: null };
+  c.pit = { ph: 'in', t: 0, total: 1, comp, d0: c.d, s0: Math.min(s, PIT.in - 12), wait: 0, crew: null, lim: !c.isPlayer && !(state === 'race' && !timed() && Math.random() < 0.04) };   // a few AI get it wrong
   c.wantPit = false; c.pitReq = -1;
-  if (c.isPlayer) pitPanel(true);
+  if (c.isPlayer) { pitPanel(true); const b = $('limBtn'); b.classList.remove('hidden', 'on'); }
   else if (state === 'race' && !timed()) {
     const ord = order(), i = ord.indexOf(c), me = ord.indexOf(player);
     if (i === me - 1) say('rivalPit', [['ENG', `${c.name} ahead is pitting. Push now, this is your chance.`]], { prio: 1, cool: 25 });
@@ -762,7 +766,8 @@ function addCrew(c) {
   const P = c.pit, next = P.comp ?? recTyre(c);
   const spark = (x, y, z) => { for (let e = 0; e < 5; e++) fx.emit(true, x, y, z, (Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.25, 0.12, 0.04, 6, 3.2, 1, 1, 3, 9); };
   const crew = makePitCrew(c.team, COMPS[c.tyre.comp].col, COMPS[next].col, spark);
-  crew.group.position.copy(c.mesh.position); crew.group.rotation.y = c.th; scene.add(crew.group);
+  const at = trackPos(boxAt(c.team), PIT.side * PIT.d, {});          // waiting in the box before the car gets there
+  crew.group.position.set(at.x, c.mesh.position.y, at.z); crew.group.rotation.y = at.th; scene.add(crew.group);
   if (c.isPlayer && myBox) myBox.userData.wait.visible = false;
   P.el = 0;
   return crew;
@@ -816,7 +821,7 @@ function updatePit(c, dt) {
   const P = c.pit, s = relS(c.prog), L = PIT.side * PIT.d, exitD = PIT.side * (HW - 2.5);
   if (P.ph === 'box') {
     c.v = 0;
-    if (P.crew) { if (P.comp !== null) P.el += dt; c.body.position.y = 0.07 * P.crew.update(P.el, P.total); }
+    if (P.crew) { if (P.comp !== null) P.el += dt; c.body.position.y = 0.07 * P.crew.update(P.el, P.total, P.slow ?? -1); }
     if (c.isPlayer) { const t = $('pitTimer'); t.classList.remove('hidden', 'done'); t.lastElementChild.textContent = (P.el || 0).toFixed(1); }
     if (P.comp === null) {                                   // waiting for the player to pick a tyre
       P.wait += dt;
@@ -827,25 +832,31 @@ function updatePit(c, dt) {
       c.tyre = { comp: P.comp, wear: 0 }; c.stops++; P.ph = 'out'; c.boxWarned = false;
       if (P.repair) { if (c.dmg.fw > 0.12) c.dmg.fw = 0; if (c.dmg.rw > 0.2) c.dmg.rw = 0; }
       if (c.isPlayer) say('stop', [['ENG', `Good stop, ${P.total.toFixed(1)} seconds.${P.repair ? ' New wing is on.' : ''} Go, go, go! Watch the pit limiter.`]], { prio: 2, cool: 5 });
-      if (P.crew) { const g = P.crew.group; setTimeout(() => scene.remove(g), 1500); P.crew = null; }   // the crew stays a moment as the car leaves
+      if (P.crew) { crewsOut.push({ team: c.team, crew: P.crew, el: P.el, total: P.total, slow: P.slow ?? -1 }); P.crew = null; }   // the crew stands up and steps back as the car leaves
       if (c.isPlayer && myBox) myBox.userData.wait.visible = true;
       if (c.isPlayer) { showMsg('GO GO GO', 1.2); pitPanel(false); }
     }
   } else {
-    let vt = PIT.v;
-    if (s < PIT.in) vt = Math.max(PIT.v, Math.sqrt(PIT.v * PIT.v + 2 * 26 * (PIT.in - s) * DS));
+    // Pit limiter: on, the car holds PIT.v (80 km/h) through the lane. Off, it carries ~30% too much: speeding.
+    const lv = P.lim ? PIT.v : PIT.v * 1.32;
+    let vt = lv;
+    if (s < PIT.in) vt = Math.max(lv, Math.sqrt(lv * lv + 2 * 26 * (PIT.in - s) * DS));
     if (P.ph === 'in') {
       // teammates share the box: if the other car is being serviced, stop just behind and wait
       const mate = cars.find(o => o !== c && o.team === c.team && o.pit && o.pit.ph === 'box');
       const dist = (boxAt(c.team) - (mate ? 2.8 : 0) - s) * DS;
+      const busy = cars.some(o => o !== c && o.team === c.team && o.pit?.crew) || crewsOut.some(o => o.team === c.team);
+      if (!P.crew && !busy && dist < 90 && c.isPlayer) P.crew = addCrew(c);   // our crew comes out to wait for us
+      if (P.crew) P.crew.update(-1, 3);
       vt = Math.min(vt, Math.sqrt(Math.max(0, 2 * 10 * dist)) + (mate ? 0 : 0.6));
       if (mate && dist < 0.3) { vt = 0; c.v = 0; }
       if (dist < 0.3 && !mate) {
-        P.ph = 'box'; c.v = 0; P.crew = addCrew(c);
+        P.ph = 'box'; c.v = 0; if (!P.crew) P.crew = addCrew(c); P.crew.group.position.set(c.mesh.position.x, P.crew.group.position.y, c.mesh.position.z); P.el = 0;
         if (P.comp !== null) startService(c);
       }
     }
     if (P.ph === 'out' && s > PIT.out) vt = VMAX * 0.75;
+    pitSpeedCheck(c, s);
     c.v = c.v < vt ? Math.min(vt, c.v + 16 * dt) : Math.max(vt, c.v - 30 * dt);
   }
   c.prog += c.v * dt / DS;
@@ -858,7 +869,26 @@ function updatePit(c, dt) {
     c.vx = Math.sin(c.th) * c.v; c.vz = Math.cos(c.th) * c.v; c.ti = idx(c.prog); c.sPrev = ((c.prog % N) + N) % N;
     c.onTrack = true; c.steer = 0; c.boost = false; c.ers = clamp(c.ers + 0.05 * dt, 0, 1);
   }
-  if (P.ph === 'out' && sn >= PIT.end) { c.pit = null; c.lane = 0; if (c.isPlayer) { camTh = c.th; pitPanel(false); } }
+  if (P.ph === 'out' && sn >= PIT.end) { if (c.isPlayer) $('limBtn').classList.add('hidden'); c.pit = null; c.lane = 0; if (c.isPlayer) { camTh = c.th; pitPanel(false); } }
+}
+// Between the pit entry and exit lines the limit is PIT.v. Over it by more than ~4 km/h: speeding.
+function pitSpeedCheck(c, s) {
+  const P = c.pit;
+  if (c.isPlayer) {
+    if (!P.lim && s < PIT.in && !P.warned) { P.warned = true; say('lim', [['ENG', 'Limiter, limiter! Pit limiter on before the line!']], { prio: 3, cool: 2 }); }
+    if (P.ph === 'out' && s > PIT.out && P.lim && !P.offSaid) { P.offSaid = true; P.lim = false; say('limOff', [['ENG', 'Past the line, limiter off. Push!']], { prio: 1, cool: 3 }); }
+  }
+  if (P.sped || s < PIT.in || s > PIT.out || c.v <= PIT.v + 1.2) return;
+  P.sped = true;
+  const kmh = Math.round(c.v * 3.6), lim = Math.round(PIT.v * 3.6);
+  if (state === 'race' && !timed()) penalise(5, 'PIT LANE SPEEDING', c);
+  else if (c.isPlayer) say('pen', [['ENG', `Pit lane speeding, ${kmh} in an ${lim} zone. That's a fine for the team. Use the limiter!`], ['DRV', 'Sorry guys.']], { prio: 2, cool: 4 });
+}
+$('limBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); toggleLimiter(); });
+function toggleLimiter() {
+  const P = player.pit;
+  if (!P || P.ph === 'box') return;
+  P.lim = !P.lim; $('limBtn').classList.toggle('on', P.lim);
 }
 function startService(c) {
   const P = c.pit;
@@ -866,6 +896,11 @@ function startService(c) {
   P.total = P.t = 2.1 + Math.random() * 0.7 + (c.isPlayer ? 0 : (1 - c.skill) * 6);
   P.repair = (c.dmg.fw > 0.12 ? 5 : 0) + (c.dmg.rw > 0.2 ? 4 : 0);   // a new nose and/or rear wing
   P.total += P.repair; P.t += P.repair;
+  // now and then a wheel nut sticks: one gunner fights it for a few seconds
+  if (Math.random() < (c.isPlayer ? 0.07 : 0.05)) {
+    P.slow = Math.floor(Math.random() * 4); const extra = 1.8 + Math.random() * 2.2; P.total += extra; P.t += extra;
+    if (c.isPlayer) say('slowStop', [['ENG', `Problem on the ${['front left', 'front right', 'rear left', 'rear right'][P.slow]}, stuck wheel nut. Hold, hold...`], ['DRV', 'Come on, come on!']], { prio: 3, cool: 3 });
+  }
   if (c.isPlayer && P.repair) say('repair', [['ENG', `Changing the ${c.dmg.fw > 0.12 ? 'nose' : 'rear wing'} too, hold on.`]], { prio: 2, cool: 5 });
 }
 function choosePitTyre(k) {
@@ -1501,7 +1536,7 @@ function updatePitPanel() {
     : P.ph === 'box' ? (P.comp === null ? `CHOOSE TYRES · ${Math.max(0, Math.ceil(6 - P.wait))}` : P.repair ? 'TYRES + NEW WING' : 'CHANGING TYRES') : 'RELEASED';
   $('ppStatus').textContent = st;
   $('ppBar').firstElementChild.style.width = (P.ph === 'box' && P.comp !== null ? (1 - P.t / P.total) * 100 : P.ph === 'out' ? 100 : 0) + '%';
-  $('ppFoot').textContent = P.ph === 'out' ? `STOP TIME ${P.total.toFixed(1)}s · PIT LIMITER UNTIL THE EXIT` : P.comp === null ? '1–4 or click · Q takes the suggested tyre' : 'PIT LIMITER ON';
+  $('ppFoot').textContent = !P.lim && P.ph !== 'box' ? 'PIT LIMITER OFF · PRESS L OR THE LIMITER BUTTON' : P.ph === 'out' ? `STOP TIME ${P.total.toFixed(1)}s · LIMITER ON UNTIL THE EXIT LINE` : P.comp === null ? '1–4 or click · Q takes the suggested tyre' : 'PIT LIMITER ON';
 }
 // Approaching the pit entry with a reason to stop (or a stop requested): show which side and how far.
 function updatePitHint() {
@@ -1737,7 +1772,7 @@ function numberBoard(n) {
 }
 function placeTop3() {
   const top = order().slice(0, 3), ps = PIT.side, sP = PIT.end + 26;
-  for (const c of cars) { if (c.pit?.crew) scene.remove(c.pit.crew.group); c.pit = null; }
+  for (const o of crewsOut) scene.remove(o.crew.group); crewsOut.length = 0; for (const c of cars) { if (c.pit?.crew) scene.remove(c.pit.crew.group); c.pit = null; }
   if (sc) { scene.remove(sc.car.mesh); sc = null; }
   cars.forEach(c => {
     const k = top.indexOf(c);
@@ -2089,6 +2124,10 @@ function updateEffects(dt) {
     const f0 = Math.sin(c.th), f1 = Math.cos(c.th);
     if (fl > 0.55 && Math.random() < dt * 30 * fl) fx.emit(false, c.x - f0 * 2.3, 0.7, c.z - f1 * 2.3, f0 * c.v * 0.3, 0.6, f1 * c.v * 0.3, 1.6, 0.4, 2.6, 0.32, 0.32, 0.34, 0.3, 1.5, -0.3);
     if (fw > 0.6 && c.v > 20 && Math.random() < dt * 14) fx.emit(true, c.x + f0 * 2.6, 0.05, c.z + f1 * 2.6, f0 * c.v * 0.7 + (Math.random() - 0.5) * 4, 1 + Math.random() * 2, f1 * c.v * 0.7 + (Math.random() - 0.5) * 4, 0.25, 0.12, 0.04, 6, 3.2, 1, 1, 3, 9);
+  }
+  for (let i = crewsOut.length - 1; i >= 0; i--) {
+    const o = crewsOut[i]; o.el += dt; o.crew.update(o.el, o.total, o.slow);
+    if (o.el > o.total + 2.6) { scene.remove(o.crew.group); crewsOut.splice(i, 1); }
   }
   fx.update(dt, camera, renderer);
   const sp = player && state !== 'menu' ? Math.abs(player.v) / VMAX : 0;

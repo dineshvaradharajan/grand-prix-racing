@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=23">
+<link rel="stylesheet" href="./src/style.css?v=24">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -147,6 +147,7 @@
     <div id="ppBar"><i></i></div>
     <div class="ppFoot" id="ppFoot">1–4 or click · Q takes the suggested tyre</div>
   </div>
+  <button id="limBtn" class="hidden"><i></i>PIT<br>LIMITER</button>
   <div id="camStrip" class="hidden"></div>
   <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="msg"></div>
@@ -220,7 +221,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=45"></script>
+<script type="module" src="./src/main.js?v=47"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
