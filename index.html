@@ -6,17 +6,12 @@
 <title>Grand Prix Racing</title>
 <link rel="stylesheet" href="./src/style.css?v=9">
 <script>
-  // Startup log: each stage is saved, so after a crash the next load shows how far the last run got.
+  // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
+  // fall back to one car model if loading them all crashed).
   const BUILD = 'v15';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   window.boot = s => { try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
   boot('page opened');
-  addEventListener('DOMContentLoaded', () => {
-    const d = document.createElement('div');
-    d.style.cssText = 'position:fixed;left:8px;top:6px;z-index:99;font:11px system-ui,sans-serif;color:#fff;background:#000a;padding:3px 6px;border-radius:4px;pointer-events:none';
-    d.textContent = BUILD + (prevBoot ? ' · last run reached: ' + prevBoot.split(' · ').slice(1).join(' · ') + ' (' + prevBoot.split(' · ')[0] + ')' : ' · first run');
-    document.body.appendChild(d);
-  });
   // If the game fails to start, show why on the loading screen instead of hanging on "Loading…".
   const showErr = m => { const t = document.getElementById('loadText'); if (t && !document.getElementById('loading').classList.contains('hidden')) t.textContent = 'Could not start: ' + m; };
   addEventListener('error', e => showErr(e.message || (e.target && e.target.src) || 'script error'), true);
