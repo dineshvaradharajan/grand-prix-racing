@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, WHEEL_RADIUS } from './car.js?v=15';
+import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=16';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
 import { initMenu } from './menu.js?v=10';
@@ -94,8 +94,13 @@ function gripOf(c) {
   const d = c.dmg, dmg = d ? 1 - 0.3 * d.fw - 0.12 * d.floor - 0.1 * d.rw : 1;
   return k.g * wear * water * dmg * tempGrip(c);
 }
-// A grand prix weekend: timed practice and qualifying, then a short sprint and the race (both gridded by qualifying).
-const SESS = { practice: { name: 'PRACTICE', timed: 180 }, quali: { name: 'QUALIFYING', timed: 90 }, sprint: { name: 'SPRINT' }, race: { name: 'RACE' } };
+// A grand prix weekend: three timed practice sessions and qualifying, then a short sprint and the race (both gridded
+// by qualifying). fp: what that practice session is for (the briefing says so).
+const SESS = {
+  fp1: { name: 'PRACTICE 1', timed: 180, fp: 'First look at the track. Learn the braking points and find the racing line.' },
+  fp2: { name: 'PRACTICE 2', timed: 180, fp: 'Long runs. Try the tyres and see how fast they wear.' },
+  fp3: { name: 'PRACTICE 3', timed: 180, fp: 'Last practice before qualifying. Fresh tyres and push for a fast lap.' },
+  quali: { name: 'QUALIFYING', timed: 90 }, sprint: { name: 'SPRINT' }, race: { name: 'RACE' } };
 const PTS = { sprint: [8, 7, 6, 5, 4, 3, 2, 1], race: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] };
 
 const $ = id => document.getElementById(id);
@@ -526,7 +531,7 @@ function newWeekend(full) {
   const k = DIFFS[opts.diff].k, me = myEntry(), rivals = ENTRIES.filter(e => e !== me);
   for (let i = rivals.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rivals[i], rivals[j]] = [rivals[j], rivals[i]]; }
   if (season) { if (season.order) rivals.sort((a, b) => season.order.indexOf(a.id) - season.order.indexOf(b.id)); else season.order = rivals.map(e => e.id); }
-  wk = { full, list: full ? ['practice', 'quali', 'sprint', 'race'] : ['race'], i: 0, skill: {}, pts: {}, grid: [...rivals, me] };
+  wk = { full, list: full ? ['fp1', 'fp2', 'fp3', 'quali', 'sprint', 'race'] : ['race'], i: 0, skill: {}, pts: {}, grid: [...rivals, me] };
   rivals.forEach((e, i) => { wk.skill[e.id] = skillAt(i) * k; });
 }
 // kind: 'menu' (showroom grid) or a session id. Timed sessions spread the cars round the lap; races use the grid order.
@@ -553,7 +558,7 @@ function buildGrid(kind = 'menu') {
 }
 function newCar(team, prog, lane, isPlayer, skill, entry = null) {
   const drv = driverOf(team, entry ? entry.k : 0), built = buildCar(team, team.id === 'sc' ? null : drv);
-  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, drv3d: built.driver, css: team.chip,
+  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, drv3d: built.driver, sw: built.steerWheel, css: team.chip,
     prog, d: lane, lane: lane * 0.5, v: 0, x: 0, z: 0, th: 0, vx: 0, vz: 0, steer: 0, steerVis: 0,
     ti: 0, sPrev: 0, finished: false, finishT: 0, ers: 1, boost: false, onTrack: true, roll: 0,
     lapCount: Math.floor(prog / N), lapT: 0, last: 0, best: 0, valid: true,
@@ -608,6 +613,7 @@ function place(c, dt) {
   c.mesh.position.set(c.x, 0.03, c.z); c.mesh.rotation.y = c.th; c.body.rotation.z = c.roll;
   const spin = c.v * dt / WHEEL_RADIUS;
   for (const w of c.wheels) { w.mesh.rotation.x += spin; if (w.front) w.pivot.rotation.y = c.steerVis; }
+  if (c.sw) c.sw.rotation.z = -c.steerVis * 2.4;                     // the steering wheel turns with the front wheels
 }
 
 // ───────────────────────── input ─────────────────────────
@@ -1091,7 +1097,7 @@ const rr = { pos: 0, startPos: 0, start: false, posT: 0, rain: false, tyre: fals
 // off faster than planned (Plan B), and gives the plan to the end after every stop.
 const stintLaps = (k, wear = 0) => Math.max(0, Math.floor((0.72 - wear) * clamp(sessLaps, 3, 22) / COMPS[k].rate));
 const lapNow = p => Math.max(1, p.lapCount + 1);                      // the lap we are on, 1-based
-const stratOn = () => sess !== 'quali' && sess !== 'practice' && !timed() && sessLaps >= 3 && state === 'race';
+const stratOn = () => sess !== 'quali' && !SESS[sess].fp && !timed() && sessLaps >= 3 && state === 'race';
 function makePlan(p) {
   const now = lapNow(p), rem = sessLaps - now + 1, cur = p.tyre.comp, wet = wx.wet > 0.4 || cur === 3;
   if (wet || rem <= 1) return null;
@@ -1790,21 +1796,22 @@ addEventListener('keydown', e => {
 // ───────────────────────── touch controls ─────────────────────────
 const touchOn = () => opts.touch === 1 || (opts.touch === 0 && matchMedia('(pointer: coarse)').matches);
 function applyTouch() { $('touch').classList.toggle('hidden', !touchOn()); $('hud').classList.toggle('touch', touchOn()); }
-// On-screen steering wheel: the angle the thumb turns it through (about the wheel's centre) steers the car,
-// full lock at 110 degrees either way. Let go and it springs back to straight.
+// On-screen steering wheel: put a thumb anywhere on it and slide sideways; the wheel turns with the thumb, full
+// lock at 40% of the wheel's width either way. (Twisting about the centre was erratic: a thumb near the middle
+// swung it from lock to lock.) A curve keeps the first part of the travel gentle for small corrections at
+// speed. Let go and it springs back to straight.
 let wheelIn = 0;
 const wLeds = [...document.querySelectorAll('#wheel .wLeds circle')];
 {
   const W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110;
-  let id = null, a0 = 0, rot = 0, base = 0;
-  const ang = e => { const r = W.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
-  const set = d => { rot = clamp(d, -LOCK, LOCK); svg.style.transform = `rotate(${rot}deg)`; wheelIn = -rot / LOCK; };
-  W.addEventListener('pointerdown', e => { e.preventDefault(); try { W.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ } id = e.pointerId; a0 = ang(e); base = rot; W.classList.add('held'); });
-  W.addEventListener('pointermove', e => {
-    if (e.pointerId !== id) return;
-    let d = ang(e) - a0; d = ((d + 540) % 360) - 180;          // shortest way round
-    set(base + d);
+  let id = null, x0 = 0, range = 80;
+  const set = k => { k = clamp(k, -1, 1); svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.5; };
+  W.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (id !== null) return;
+    try { W.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ }
+    id = e.pointerId; x0 = e.clientX; range = Math.max(50, W.getBoundingClientRect().width * 0.4); W.classList.add('held');
   });
+  W.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); set((e.clientX - x0) / range); } });
   const end = e => { if (e.pointerId !== id) return; id = null; W.classList.remove('held'); set(0); };
   W.addEventListener('pointerup', end); W.addEventListener('pointercancel', end); W.addEventListener('lostpointercapture', end);
 }
@@ -1827,16 +1834,53 @@ function toMenu() {
   if (state === 'podium') { podium.hide(); crowd(false); }
   state = 'menu'; paused = false; wk = null; season = null; sess = 'race'; setWeather(); buildGrid();
   show('podiumUI', false); radio.clear(); fireworksT = 0;
-  show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open();
+  show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open(); showContinue();
   setLights(0); if (ONE_MODEL && TEAMS[opts.team].glb) lowMemNote();
 }
-function startWeekend() { boot('race weekend starting'); if (ONE_MODEL) show('modelsNote', false); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true, CAR_TEX); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
+function beginPlay() { boot('race weekend starting'); if (ONE_MODEL) show('modelsNote', false); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true, CAR_TEX); initAudio(); saveOpts(); }
+function startWeekend() { beginPlay(); newWeekend(opts.mode !== 1); startSession(); }
+
+// ───────────────────────── saved progress ─────────────────────────
+// A Grand Prix weekend or a championship is saved when each session starts and when it ends, so going back to the
+// menu or closing the page never loses it. CONTINUE in the main menu carries on from the next session (or replays
+// one that was left unfinished). Quick races are not saved.
+const SAVE = 'gp-progress';
+const loadProgress = () => { try { return JSON.parse(ls(SAVE) || 'null'); } catch (e) { return null; } };
+function saveProgress(i) {                         // i: the session to carry on from
+  if (!wk || !wk.full) return;
+  let sv;
+  if (i < wk.list.length) sv = { wk: { ...wk, i, grid: wk.grid.map(e => e.id) }, season, track: opts.track };
+  else if (season && season.round < TRACKS.length - 1) sv = { wk: null, season: { ...season, round: season.round + 1 }, track: (season.start + season.round + 1) % TRACKS.length };
+  else { ls(SAVE, null); return; }                 // the weekend, or the whole championship, is over
+  sv.opts = { mode: opts.mode, team: opts.team, driver: opts.driver, laps: opts.laps, diff: opts.diff, weather: opts.weather };
+  ls(SAVE, JSON.stringify(sv));
+}
+function resumeProgress() {
+  const sv = loadProgress(); if (!sv) return;
+  Object.assign(opts, sv.opts, { track: clamp(sv.track | 0, 0, TRACKS.length - 1) });
+  setTrack(opts.track); season = sv.season;
+  if (sv.wk) wk = { ...sv.wk, grid: sv.wk.grid.map(id => ENTRIES.find(e => e.id === id)).filter(Boolean) };
+  if (!sv.wk || wk.grid.length !== NCARS) newWeekend(true);
+  beginPlay(); show('menu', false); showBrief();
+}
+function progressLabel() {
+  const sv = loadProgress(); if (!sv) return null;
+  const t = TRACKS[sv.track]?.name || '', team = TEAMS[sv.opts?.team]?.name || '';
+  const where = sv.wk ? SESS[sv.wk.list[sv.wk.i]]?.name : 'PRACTICE 1';
+  return (sv.season ? `Championship · Round ${sv.season.round + 1}/${TRACKS.length}` : 'Grand Prix weekend') + ` · ${where} · ${t} · ${team}`;
+}
+function showContinue() {
+  const b = $('contBtn'), l = progressLabel();
+  b.classList.toggle('hidden', !l); if (l) b.querySelector('small').textContent = l;
+}
+$('contBtn').onclick = resumeProgress;
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
   startWeekend();
 }
 function startSession() {
+  saveProgress(wk.i);
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   qs = sess === 'quali' ? { seg: 1 } : null;
   secBest = [0, 0, 0];
@@ -2130,6 +2174,7 @@ function showResults() {
       : season ? (season.round < TRACKS.length - 1 ? 'NEXT ROUND: ' + TRACKS[(season.start + season.round + 1) % TRACKS.length].name.toUpperCase() : 'NEW SEASON')
       : wk.full ? 'NEW WEEKEND' : 'RACE AGAIN';
     show('results', true);
+    saveProgress(wk.i + 1);
   }
 }
 function nextSession() {
@@ -2156,7 +2201,7 @@ function showBrief() {
   $('brFormat').textContent = s === 'quali'
     ? 'Knockout qualifying. Q1 (1:30): the slowest six are out. Q2 (1:15): six more are out. Q3 (1:10): the top ten fight for pole. Times reset each part, and the result sets the grid for the sprint and the race.'
     : S.timed
-    ? `${Math.floor(S.timed / 60)}:${String(S.timed % 60).padStart(2, '0')} on track. Your fastest lap counts` + (s === 'quali' ? ' and sets the grid for the sprint and the race.' : '. Learn the track and try the tyres.')
+    ? `${Math.floor(S.timed / 60)}:${String(S.timed % 60).padStart(2, '0')} on track. Your fastest lap counts` + (s === 'quali' ? ' and sets the grid for the sprint and the race.' : '. ' + S.fp)
     : `${laps} lap${laps > 1 ? 's' : ''}. Points for the top ${PTS[s].length}` + (wk.full ? ', starting from your qualifying position.' : '.');
   const info = [['WEATHER', WEATHERS[opts.weather], ['Dry all session', 'Rain may come and go', 'Wet track, rain expected'][opts.weather]]];
   if (!S.timed) {
@@ -2421,7 +2466,7 @@ function onModel(team, done, total) {
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);
     const built = buildCar(team, c.driver);
-    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels; c.drv3d = built.driver;
+    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels; c.drv3d = built.driver; c.sw = built.steerWheel;
     scene.add(c.mesh); place(c, 0);
   }
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
@@ -2436,7 +2481,12 @@ function lowMemNote() {
   n.classList.toggle('hidden', state !== 'menu');
 }
 // On phones only the player's own team gets its detailed model; the rest keep the built-in design.
-boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE, CAR_TEX);
+// The steering wheel model comes first (every car shares it); phones wait for it, to keep the memory peak low.
+boot('loading steering wheel');
+const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering wheel loaded'));
+(PHONE ? wheelLoad : Promise.resolve()).then(() => {
+  boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE, CAR_TEX);
+});
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests

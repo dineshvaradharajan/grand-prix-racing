@@ -17,7 +17,7 @@ On phones and tablets on-screen steering, pedals, boost, pit, camera and pause b
 W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format
-Grand Prix weekend = Practice (3:00) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
+Grand Prix weekend = Practice 1, 2 and 3 (3:00 each) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
 Leaving the track in practice/qualifying deletes that lap. "Quick race" skips straight to the race.
 "Championship" runs a full weekend at every circuit in turn and carries the points between rounds.
 

@@ -165,6 +165,7 @@ function slim(obj, max) {
     for (const a of [...Object.values(g.attributes), g.index]) if (a && a.onUpload && !a.isInterleavedBufferAttribute) a.onUpload(free);
   });
 }
+const OWN_WHEEL = /(^|_)sw_|steeringwheel|steering_wheel/i;   // the models' own steering wheel parts
 // Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN (or cfg.len) long.
 function normalise(obj, cfg) {
   const pivot = new THREE.Group(); pivot.add(obj);
@@ -177,6 +178,16 @@ function normalise(obj, cfg) {
   pivot.updateMatrixWorld(true); box.setFromObject(pivot).getCenter(c);
   obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box.min.y;
   pivot.traverse(n => { if (n.isMesh) n.castShadow = true; });
+  // The model's own steering wheel gives way to the shared one (loadSteeringWheel), which goes where it was.
+  if (cfg.id !== 'sc') {
+    const own = new THREE.Box3(), part = new THREE.Box3();
+    pivot.updateMatrixWorld(true);
+    pivot.traverse(n => {
+      if (!n.isMesh || ![n.name, ...[].concat(n.material).map(m => m.name)].some(x => OWN_WHEEL.test(x || ''))) return;
+      n.visible = false; own.union(part.setFromObject(n));
+    });
+    if (!own.isEmpty()) { own.getCenter(c); cfg.swAt = [c.y, c.z]; }
+  }
   return pivot;
 }
 
@@ -270,12 +281,40 @@ function seatDriver(body, team, driver, head) {
   const d = makeCockpitDriver(team, driver); d.position.set(0, head[1], head[0]); body.add(d);
   return d;
 }
+
+// Steering wheel (assets/cars/wheel.glb), one model shared by every car: one download, one set of textures.
+// Each car with a driver gets a mount in front of the helmet, on the body rather than the driver (the cockpit
+// camera hides its own driver), and the wheel goes in when the model arrives. It is ~90k triangles, so it is
+// only drawn within 12 m of the camera.
+const SW_WIDTH = 0.28;                        // a real wheel is about 28 cm across
+let swModel = null, swMounts = [], swDone = false;
+export async function loadSteeringWheel(lite = false, tex = 512) {
+  try {
+    const obj = (await new GLTFLoader().loadAsync('assets/cars/wheel.glb')).scene;
+    if (lite) slim(obj, tex);
+    // the file has its face up (+y) and its top towards -z: turn the face to the driver (-z) with the top up
+    obj.quaternion.setFromRotationMatrix(M().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -1, 0)));
+    const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
+    obj.scale.multiplyScalar(SW_WIDTH / size.x);
+    obj.position.sub(box.setFromObject(obj).getCenter(new THREE.Vector3()));
+    const lod = new THREE.LOD(); lod.addLevel(obj, 0); lod.addLevel(new THREE.Object3D(), 12);
+    swModel = lod;
+    for (const m of swMounts) m.add(swModel.clone());
+  } catch (e) { console.warn('Could not load the steering wheel', e); }
+  swMounts = []; swDone = true;
+}
+function mountWheel(body, head, at = null) {           // at: [y, z] of the model's own wheel, if it had one
+  const tilt = new THREE.Group(); tilt.position.set(0, at ? at[0] : head[1] - 0.23, at ? at[1] : head[0] + 0.45); tilt.rotation.x = 0.25;   // face tilted up towards the driver
+  const spin = new THREE.Group(); tilt.add(spin); body.add(tilt);
+  if (swModel) spin.add(swModel.clone()); else if (!swDone) swMounts.push(spin);
+  return spin;
+}
 export function buildCar(team, driver = null) {
   if (team.glb) {
     const group = new THREE.Group(), body = new THREE.Group();
     body.add(team.glb.clone(true)); group.add(body);
     const drv = seatDriver(body, team, driver, team.seat || BUILT_IN_HEAD);
-    return { group, body, wheels: [], driver: drv };
+    return { group, body, wheels: [], driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
   }
   const a = teamAssets(team), group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
@@ -297,6 +336,6 @@ export function buildCar(team, driver = null) {
     const mesh = new THREE.Mesh(geo, rubber); mesh.castShadow = true;
     pivot.add(mesh); group.add(pivot); wheels.push({ pivot, mesh, front: z > 0 });
   }
-  return { group, body, wheels, driver: drv };
+  return { group, body, wheels, driver: drv, steerWheel: drv && mountWheel(body, BUILT_IN_HEAD) };
 }
 export const WHEEL_RADIUS = TYRE_R;
