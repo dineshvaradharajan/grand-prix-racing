@@ -568,10 +568,19 @@ const VSC_V = 50;
 const YEL_V = 55;                                  // yellow flag zone: every car held to ~200 km/h
 // Every car slows for a yellow flag on its own: braking starts in time to be at YEL_V when the zone begins.
 function yellowCap(c) {
-  const Y = trackside?.yellow; if (!Y || sc || state !== 'race' || c.finished) return Infinity;
+  if (state !== 'race' || c.finished) return Infinity;
+  let cap = vsc ? VSC_V : Infinity;
+  if (c.isPlayer && (sc || vsc || c.flag === 'yellow')) {                // no passing: hold behind the car in front
+    for (const o of cars) {
+      if (o === c || o.dnf || o.gone || o.pit || o.isSC && !sc || Math.abs(o.v) < 6 && !o.isSC) continue;
+      const g = relGap(o, c) * DS;
+      if (g > 0 && g < 40) cap = Math.min(cap, Math.max(0, o.v + (g - 12) * 0.6));
+    }
+  }
+  const Y = trackside?.yellow; if (!Y || sc) return cap;
   const i = idx(c.prog), n = Math.round(250 / DS);
-  for (let k = 0; k < n; k++) if (Y[(i + k) % N]) return Math.sqrt(YEL_V * YEL_V + 2 * 22 * k * DS);
-  return Infinity;
+  for (let k = 0; k < n; k++) if (Y[(i + k) % N]) return Math.min(cap, Math.sqrt(YEL_V * YEL_V + 2 * 22 * k * DS));
+  return cap;
 }                                  // ~180 km/h top speed under the VSC
 const timed = () => !!SESS[sess].timed;
 
@@ -785,6 +794,7 @@ const fiaWho = c => `CAR ${c.driver?.num ?? c.team.num} (${c.code || c.name})`;
 function penalise(sec, why, c = player) {
   fia("STEWARDS' DECISION", `${sec} SECOND TIME PENALTY FOR ${fiaWho(c)} · ${why}`);
   const lp = LIC_PTS[why] || 0;
+  window.__penLog?.push(`${Math.round(raceT)}s ${c.code || 'YOU'} ${why}`);   // (tests only)
   c.penCount = (c.penCount || 0) + 1;
   if (c.entry && lp) { licence[c.entry.id] = (licence[c.entry.id] || 0) + lp; saveLicence(); }
   if (!c.isPlayer) {
@@ -863,9 +873,9 @@ const mustStop = p => needsSecond(p) && sessLaps - p.lapCount - 1 <= Math.max(2,
 // comp = null: the player drove in without choosing; the tyre is picked in the box.
 function enterPit(c, comp) {
   const s = relS(c.prog);
-  c.pit = { ph: 'in', t: 0, total: 1, comp, d0: c.d, s0: Math.min(s, PIT.in - 12), wait: 0, crew: null, lim: !c.isPlayer && !(state === 'race' && !timed() && Math.random() < 0.04) };   // a few AI get it wrong
+  c.pit = { ph: 'in', t: 0, total: 1, comp, d0: c.d, s0: Math.min(s, PIT.in - 12), wait: 0, crew: null, lim: c.isPlayer || !(state === 'race' && !timed() && Math.random() < 0.04) };   // yours switches on by itself   // a few AI get it wrong
   c.wantPit = false; c.pitReq = -1;
-  if (c.isPlayer) { pitPanel(true); const b = $('limBtn'); b.classList.remove('hidden', 'on'); }
+  if (c.isPlayer) { pitPanel(true); const b = $('limBtn'); b.classList.remove('hidden'); b.classList.add('on'); }
   else if (state === 'race' && !timed() && !stratRival(c)) {
     const ord = order(), i = ord.indexOf(c), me = ord.indexOf(player);
     if (i === me - 1) say('rivalPit', [['ENG', `${c.name} ahead is pitting. Push now, this is your chance.`]], { prio: 1, cool: 25 });
@@ -969,18 +979,13 @@ function updatePit(c, dt) {
     if (P.ph === 'out' && s > PIT.out) vt = VMAX * 0.75;
     pitSpeedCheck(c, s);
     if (c.isPlayer && state === 'race') {
-      // You drive the pit lane: gas and brake as on track, steering follows the lane. The limiter holds PIT.v;
-      // without it the car keeps accelerating and you are speeding. Only the last metres into the box are automatic.
+      // The limiter comes on by itself: the car brakes to the limit by the entry line and holds it to the box (and
+      // stops there). Brake to go slower. Switch the limiter off (L or the button) and the speed is yours: speeding.
       const thr = keys.KeyW || keys.ArrowUp, brk = keys.KeyS || keys.ArrowDown || keys.Space;
-      const top = P.lim ? PIT.v : P.ph === 'out' && s > PIT.out ? VMAX * 0.8 : VMAX * 0.6;
-      if (c.v > top) c.v = Math.max(top, c.v - (brk ? 32 : P.lim ? 10 : 3) * dt);
-      else c.v = clamp(c.v + (brk ? -32 : thr ? 14 : -3) * dt, 0, top);
-      if (P.ph === 'in') {
-        const cap = vt;                                     // the automatic stop into the box (and behind a teammate)
-        const dist = (boxAt(c.team) - s) * DS;
-        if (dist < 25) c.v = Math.max(Math.min(c.v, cap), Math.min(cap, 3));
-      }
-      if (s >= PIT.in && s <= PIT.out && !P.limSaid && !P.lim && c.v > PIT.v * 0.9) { P.limSaid = true; say('limHow', [['ENG', `Pit limiter! ${Math.round(PIT.v * 3.6)} kilometres an hour, press L or the limiter button.`]], { prio: 3, cool: 3 }); }
+      const top = P.lim ? vt : P.ph === 'out' && s > PIT.out ? VMAX * 0.8 : VMAX * 0.6;
+      if (c.v > top) c.v = Math.max(top, c.v - 30 * dt);
+      else c.v = clamp(c.v + (brk ? -32 : thr || P.lim ? 14 : -3) * dt, 0, top);
+      if (P.ph === 'in' && (boxAt(c.team) - s) * DS < 25) c.v = Math.max(c.v, Math.min(vt, 3));   // always reaches the box
     } else c.v = c.v < vt ? Math.min(vt, c.v + 16 * dt) : Math.max(vt, c.v - 30 * dt);
   }
   c.prog += c.v * dt / DS;
@@ -1002,6 +1007,7 @@ function pitSpeedCheck(c, s) {
     if (!P.lim && s < PIT.in && !P.warned) { P.warned = true; say('lim', [['ENG', 'Limiter, limiter! Pit limiter on before the line!']], { prio: 3, cool: 2 }); }
     if (P.ph === 'out' && s > PIT.out && P.lim && !P.offSaid) { P.offSaid = true; P.lim = false; say('limOff', [['ENG', 'Past the line, limiter off. Push!']], { prio: 1, cool: 3 }); }
   }
+  if (P.lim && s >= PIT.in && s <= PIT.out) c.v = Math.min(c.v, PIT.v);   // a limiter that is on holds the limit exactly
   if (P.sped || s < PIT.in || s > PIT.out || c.v <= PIT.v + 1.2) return;
   P.sped = true;
   const kmh = Math.round(c.v * 3.6), lim = Math.round(PIT.v * 3.6);
@@ -1484,7 +1490,7 @@ function updatePlayer(p, dt, live) {
   let sIn = live ? ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) : 0;
   if (live && wheelIn) sIn = wheelIn;                                  // on-screen steering wheel (analogue)
   if (live && !p.finished) {
-    if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.9 * grip, 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
+    if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.8 * grip, 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
     if (A.steer && p.v > 4) {                                                                            // steering assist: nudge towards the racing line
       const la = idx(p.ti + 3 + p.v / 9), a = clamp(wrapPi(Math.atan2(TX[la], TZ[la]) - p.th) * 2.2 - (p.d - LD[la]) * 0.07, -1, 1);
       sIn = clamp(sIn * 0.75 + a * (sIn ? 0.45 : 0.9), -1, 1);
@@ -1516,21 +1522,14 @@ function updatePlayer(p, dt, live) {
   const top = state === 'formation' ? formationTop(p) : p.cool ? 34 : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);   // cool-down: ~120 km/h
 
   // Yellow flag: the car is slowed automatically to YEL_V through the zone (and no overtaking, see flags).
-  const yCap = yellowCap(p), yel = yCap < Infinity;
+  const yCap = yellowCap(p), yel = p.flag === 'yellow' && yCap < Infinity;
   if (yel && !p.yelSaid) { p.yelSaid = true; say('yel', [['ENG', 'Yellow flag ahead. The car slows itself down, no overtaking.']], { prio: 2, cool: 12 }); }
   if (!yel) p.yelSaid = false;
-  // Cornering. Grip comes from the tyres and the downforce; whatever braking or driving uses is not there for
-  // turning (trail-brake too hard and the car pushes on). The front wheels ask for a turn from the steering angle
-  // (3.6 m wheelbase); if that needs more grip than there is, the front slides wide: understeer.
+  // Cornering: the steering turns the car as hard as the grip allows (full lock = all of it), and the grip comes
+  // from the tyres plus the downforce, so it grows with speed. Heavy braking takes a little of it.
   const mu = (p.onTrack ? latGrip(sp, dirty) * grip : p.gravel ? 8 : 11) * (p.lock ? 0.35 : 1);
-  // (throttle counts for less than the brake: the gas is on/off on keys and touch, where a driver would feed it in)
-  const bUse = brk ? Math.max(0.35, p.brk) * Math.min(1, brakeDecel(sp) * grip / mu) : 0, tUse = thr ? Math.min(1, driveAcc(sp, top) / mu) : 0;
-  const latAvail = mu * Math.sqrt(Math.max(0.35, 1 - 0.85 * bUse * bUse - 0.3 * tUse * tUse));
-  const delta = p.steer * (0.3 - 0.18 * Math.min(1, sp / 70));          // road-wheel angle: full lock in hairpins, small at speed
-  const yMax = latAvail / Math.max(sp, 4);
-  const yaw = clamp(vf * Math.tan(delta) / 3.6, -yMax, yMax);
-  p.under = Math.abs(vf * Math.tan(delta) / 3.6) > yMax * 1.1 && sp > 15;
-  p.th += yaw * dt;
+  const latAvail = mu * (brk ? 1 - 0.15 * Math.max(0.35, p.brk) : 1);
+  p.th += p.steer * (latAvail / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
   if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
 
   fx = Math.sin(p.th); fz = Math.cos(p.th);
@@ -1545,14 +1544,12 @@ function updatePlayer(p, dt, live) {
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
   }
   vf -= dragOf(vf, p.tow, p.drsOpen) * dt;
-  if (vf > yCap) vf = Math.max(yCap, vf - 30 * dt);        // automatic braking for the yellow flag
+  if (vf > yCap) vf = Math.max(yCap, vf - 30 * dt);        // automatic braking: yellow flag, VSC speed, no passing
   if (!thr && !brk && Math.abs(vf) < 0.3) vf = 0;
   if (!p.onTrack && sp > 22) vf -= vf * 1.5 * dt;        // grass is slow
   if (p.gravel) vf -= (vf * 0.32 + Math.sign(vf) * 1.5) * dt; // gravel drags: flat out you settle near 90 km/h and can drive back on
-  // The tyres pull the sideways slide back in, but only as hard as the grip left over allows: past the limit the
-  // car slides and has to be caught. Wheelspin (no traction control) takes most of the rear's grip away.
-  if (p.onTrack) { const cap = latAvail * (1 - 0.75 * Math.min(1, spin)); vl -= Math.sign(vl) * Math.min(Math.abs(vl) * 12, cap) * dt; }
-  else vl *= Math.exp(-(p.gravel ? 3 : 4) * dt);
+  // the tyres pull any sideways slip back in, harder at speed (downforce), so the car goes where it points
+  vl *= Math.exp(-(p.onTrack ? (10 + sp * 0.25) * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin) : p.gravel ? 3 : 4) * dt);
 
   p.vx = fx * vf + lx * vl; p.vz = fz * vf + lz * vl;
   p.x += p.vx * dt; p.z += p.vz * dt; p.v = vf;
@@ -1586,7 +1583,7 @@ function updatePlayer(p, dt, live) {
         else {
           addDamage(p, head > 0.45 ? 'fw' : 'floor', (vn - 5) / 16);
           // touching the wall is punished: five seconds in a race, the lap deleted in practice or qualifying
-          if (state === 'race' && !p.pit && raceT - (p.wallT ?? -99) > 4) {
+          if (state === 'race' && !p.pit && vn > 9 && raceT - (p.wallT ?? -99) > 30) {
             p.wallT = raceT;
             if (!timed()) penalise(5, 'WALL CONTACT');
             else if (p.valid && p.lapCount >= 0) { p.valid = false; fia('RACE CONTROL', `${fiaWho(p)} · LAP TIME DELETED · WALL CONTACT`); say('wallLap', [['ENG', 'That lap is deleted, you touched the wall. Go again.']], { prio: 2, cool: 5 }); }
@@ -1598,7 +1595,7 @@ function updatePlayer(p, dt, live) {
   }
   p.dmgCool -= dt;
   p.roll += (-p.steer * Math.min(1, sp / 40) * 0.03 - p.roll) * Math.min(1, 8 * dt);
-  p.steerVis = p.steer * (0.34 - 0.2 * Math.min(1, sp / 70));
+  p.steerVis = p.steer * (0.34 - 0.2 * Math.min(1, sp / VMAX));
 }
 
 // ───────────────────────── flags for every car ─────────────────────────
@@ -1626,7 +1623,7 @@ function carFlags(dt) {
         if (g > 1 && g < 250) c.npAhead.add(o);
         else if (g < -2 && c.npAhead.has(o)) {
           c.npAhead.delete(o);
-          if (raceT - c.lastPen > 6) penalise(5, rule === 'SC' ? 'OVERTAKING UNDER SAFETY CAR' : rule === 'VSC' ? 'OVERTAKING UNDER VSC' : 'OVERTAKING UNDER YELLOW', c);
+          if (c.isPlayer && raceT - c.lastPen > 6) penalise(5, rule === 'SC' ? 'OVERTAKING UNDER SAFETY CAR' : rule === 'VSC' ? 'OVERTAKING UNDER VSC' : 'OVERTAKING UNDER YELLOW', c);
         } else if (g <= -2 || g >= 250) c.npAhead.delete(o);
       }
     } else c.noPass = c.npAhead = null;
@@ -1718,7 +1715,7 @@ function collide(p) {
       p.x -= fx * pl; p.z -= fz * pl;
       const vf = p.vx * fx + p.vz * fz, nv = Math.min(vf, o.v * 0.93);
       if (vf - o.v > 4 && p.dmgCool <= 0) { addDamage(p, 'fw', (vf - o.v - 4) / 14); addDamage(o, 'rw', (vf - o.v - 4) / 22); p.dmgCool = 1; }
-      if (!timed() && state === 'race' && !o.isSC && vf - o.v > 9 && raceT - p.lastPen > 6) penalise(5, 'CAUSING A COLLISION');
+      if (!timed() && state === 'race' && !o.isSC && vf - o.v > 16 && raceT - p.lastPen > 10) penalise(5, 'CAUSING A COLLISION');
       p.vx += fx * (nv - vf); p.vz += fz * (nv - vf); o.v += 1.2;
     } else {                                             // they ran into us
       const dv = o.v - Math.max(p.v, 0);
@@ -2109,7 +2106,8 @@ function endFormation() {
     place(c, 0);
   }
   camTh = player.th; form = null; $('skipForm').classList.add('hidden');
-  state = 'countdown'; cdT = 0; goAt = 5.2 + Math.random() * 2.8;   // five lights a second apart, then out after 0.2–3 s $('lights').classList.add('show');
+  state = 'countdown'; cdT = 0; goAt = 5.2 + Math.random() * 2.8;   // five lights a second apart, then out after 0.2–3 s
+  $('lights').classList.add('show');
   say('formEnd', [['ENG', 'All cars in their boxes. Lights coming on. Good luck!']], { prio: 2, cool: 5 });
 }
 $('skipForm').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
@@ -2533,14 +2531,14 @@ function step(dt) {
     }
     if (!T && state === 'race' && !p.pit && !p.finished && !p.dnf) {
       // track limits: three warnings, then 5 s for every further offence
-      if (!p.onTrack) {
+      if (Math.abs(p.d) > HW + KERB + 1.2 && !inPitEntry(p)) {   // the whole car past the kerb
         if (p.tlCool <= 0) {
           p.tl++;
           if (p.tl < 3) showMsg(`TRACK LIMITS · WARNING ${p.tl}`, 1.6, true, `Track limits, that's warning number ${p.tl}.`);
           else if (p.tl === 3) fia('RACE CONTROL', `BLACK AND WHITE FLAG FOR ${fiaWho(p)} · TRACK LIMITS`), showMsg('BLACK & WHITE FLAG · TRACK LIMITS', 2, true, 'Black and white flag for track limits. One more and it is a penalty.');
           if (p.tl === 2) say('tl2', [['ENG', "Careful with track limits, that's two warnings."]], { prio: 2, cool: 999 });
           if (p.tl === 3) say('tl3', [['ENG', 'Black and white flag. One more and we get a penalty.']], { prio: 2, cool: 999 });
-          else penalise(5, 'TRACK LIMITS');
+          if (p.tl > 3) penalise(5, 'TRACK LIMITS');           // (the first three are only warnings)
         }
         p.tlCool = 1;
       } else p.tlCool -= dt;
@@ -2553,7 +2551,7 @@ function step(dt) {
     let crossed = false;
     for (const c of cars) { if (c.qOut && !c.isPlayer) continue; if (!c.isSC && !c.gone) sectorCheck(c); const x = lapCheck(c); if (c.isPlayer) crossed = x; }
     if (state === 'race' && T) {
-      if (!p.onTrack && p.valid && p.lapCount >= 0) { p.valid = false; fia('RACE CONTROL', `${fiaWho(p)} · LAP TIME DELETED · TRACK LIMITS`); showMsg('LAP INVALID · TRACK LIMITS', 1.8, true, 'That lap is deleted, track limits. Finish it and go again.'); }
+      if (Math.abs(p.d) > HW + KERB + 1.2 && !inPitEntry(p) && p.valid && p.lapCount >= 0) { p.valid = false; fia('RACE CONTROL', `${fiaWho(p)} · LAP TIME DELETED · TRACK LIMITS`); showMsg('LAP INVALID · TRACK LIMITS', 1.8, true, 'That lap is deleted, track limits. Finish it and go again.'); }
       if (crossed && p.lapCount >= 1) {
         showMsg(p.last ? fmt(p.last) + (p.last === p.best ? ' · BEST' : '') : 'LAP DELETED', 2, !p.last);
         const pos = order().indexOf(p) + 1;
