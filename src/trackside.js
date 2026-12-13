@@ -159,9 +159,37 @@ export function makeTrackside(T, lite, crowd = 1) {
   let t = 0, tick = 0;
   const near = (a, b, span) => ((a - b) % N + N) % N < span;
 
+  // ── the flag marshal on a stand at the start/finish line, across from the pits: green at the start, yellow,
+  // red, and the chequered flag at the end. Waved in a figure of eight; rolled up and held down otherwise.
+  const fsd = -PIT.side, [fx, fz] = at(0, fsd * (B + 2.4)), toTrack = [-fsd * LX[0], -fsd * LZ[0]];
+  const stand = new THREE.Group(); stand.position.set(fx, 0, fz); stand.rotation.y = Math.atan2(-toTrack[1], toTrack[0]); world.add(stand);
+  const steelM = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, metalness: 0.5 });
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.2, 2.2), steelM); deck.position.y = 2.6; stand.add(deck);
+  for (const [a, b] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.6, 0.14), steelM); leg.position.set(a, 1.3, b); stand.add(leg); }
+  for (const b of [-1.05, 1.05]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 0.06), steelM); rail.position.set(0, 3.6, b); stand.add(rail); }
+  const rail2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 2.2), steelM); rail2.position.set(1.05, 3.6, 0); stand.add(rail2);
+  const suitM = new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.8 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.9, 4, 10), suitM); body.position.set(0.1, 3.4, 0); stand.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 })); head.position.set(0.1, 4.25, 0); stand.add(head);
+  const arm = new THREE.Group(); arm.position.set(0.2, 3.85, 0.3); stand.add(arm);           // shoulder; +y up the pole
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 6), steelM); pole.position.y = 1.2; arm.add(pole);
+  const chequer = canvasTex(256, 176, (g, w, h) => { const q = 32; for (let y = 0; y < h; y += q) for (let x = 0; x < w; x += q) { g.fillStyle = ((x + y) / q) % 2 ? '#111' : '#fff'; g.fillRect(x, y, q, q); } });
+  const flagMats = { green: '#16c35a', yellow: '#ffd400', red: '#e10600' };
+  for (const k in flagMats) flagMats[k] = new THREE.MeshLambertMaterial({ color: flagMats[k], side: THREE.DoubleSide });
+  flagMats.chequered = new THREE.MeshLambertMaterial({ map: chequer, side: THREE.DoubleSide });
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.15, 6, 1).translate(0.85, 0, 0), flagMats.yellow); cloth.position.y = 1.9; arm.add(cloth);
+  let lineT = 0;
+  function waveLine(dt, f) {
+    lineT += dt;
+    cloth.visible = !!f; if (f) cloth.material = flagMats[f];
+    if (f) { arm.rotation.set(Math.sin(lineT * 4.2) * 0.85, 0, Math.sin(lineT * 8.4) * 0.25); cloth.rotation.y = Math.PI / 2 + Math.sin(lineT * 11) * 0.35; }
+    else arm.rotation.set(0, 0, 2.7);
+  }
+
   function update(dt, ctx) {
     t += dt; tick++;
     const { cars, sc, player } = ctx;
+    waveLine(dt, ctx.lineFlag || null);
     // ── crowd: cars passing raise the heat round them; the fans there get up and jump (in the shader)
     for (let i = 0; i < N; i++) heat[i] *= Math.exp(-dt * 0.7);
     for (const c of cars) if (!c.gone && !c.pit) { const ci = idx(c.prog); for (let k = -30; k <= 30; k += 5) { const j = idx(ci + k); heat[j] = Math.min(1, heat[j] + dt * (c.isPlayer ? 3 : 1.2)); } }

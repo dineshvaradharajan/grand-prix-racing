@@ -9,7 +9,7 @@ import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=2';
-import { makeTrackside } from './trackside.js?v=10';
+import { makeTrackside } from './trackside.js?v=11';
 
 // ───────────────────────── config ─────────────────────────
 const CAR_LEN = 5.6;            // metres, nose to tail
@@ -260,6 +260,32 @@ function loadTrack(k) {
   for (let i = 0; i < N; i++) { let s = 0; for (let k2 = -8; k2 <= 8; k2++) s += rl[(i + k2 + N) % N]; LD[i] = s / 17; }
 }
 // Fastest speed at sample i that still lets a car slow down for every corner in the next ~200 m.
+// ───────────────────────── F1 car model (player and AI alike) ─────────────────────────
+// Grip grows with the square of speed (downforce): ~2.4 g in a hairpin, up to 5.6 g in a fast sweeper.
+const GRAV = 9.81, MECH = 1.95, AERO = 0.00052, LAT_CAP = 5.6;
+const latGrip = (v, dirty = 0) => GRAV * Math.min(LAT_CAP, MECH + AERO * (1 - 0.2 * dirty) * v * v);
+// Braking: ~2 g at low speed, ~5.3 g from top speed, as downforce presses the tyres harder.
+const B0 = 1.7, B1 = 0.00045;
+const brakeDecel = v => GRAV * (B0 + B1 * v * v);
+// Drive: traction-limited off the line (~1.3 g), power-limited higher up. Drag and rolling resistance balance the
+// power at the top speed; boost adds power, DRS and the tow only cut drag (~345 km/h at most).
+const DRAG = 0.00108, ROLL = 1.2;
+const dragOf = (v, tow = 0, drs = false) => DRAG * (1 - 0.25 * tow) * (drs ? 0.88 : 1) * v * Math.abs(v) + Math.sign(v) * ROLL;   // DRS and the tow cut drag
+const driveAcc = (v, top) => Math.min(GRAV * (1.3 + 0.0003 * v * v), top * (DRAG * top * top + ROLL) / Math.max(Math.abs(v), 1));
+// Fastest speed to be doing here so every corner in the next ~250 m can be made, with grip scaled by s (tyres,
+// weather, AI skill): corner speed from the downforce model, braking back from it with speed-dependent braking.
+function aeroCornerSpeed(i, s, top) {
+  const L0 = s * GRAV * MECH, A = s * GRAV * AERO, CAP = s * GRAV * LAT_CAP, c1 = s * GRAV * B1, cc = B0 / B1;
+  let vt = top;
+  for (let k = 0; k < 90; k++) {
+    const kap = Math.abs(KAP[(i + k) % N]);
+    if (kap < 0.002) continue;
+    const vc2 = Math.min(CAP / kap, kap > A ? L0 / (kap - A) : Infinity);
+    const allowed = Math.sqrt((vc2 + cc) * Math.exp(2 * c1 * k * DS) - cc);
+    if (allowed < vt) vt = allowed;
+  }
+  return vt;
+}
 function cornerSpeed(i, lat, brake, top) {
   let vt = top;
   for (let k = 0; k < 70; k++) {
@@ -489,11 +515,25 @@ function buildWorld() {
   }
   const beam = add(new THREE.BoxGeometry((HW + 2.2) * 2, 1.3, 0.6), steel); beam.castShadow = true;
   beam.rotation.y = yaw; beam.position.set(PX[0], 7.2, PZ[0]);
-  for (let k = 0; k < 5; k++) {
-    const m = new THREE.MeshStandardMaterial({ color: 0x220505, emissive: 0xff1a0d, emissiveIntensity: 0 });
-    const bulb = add(new THREE.SphereGeometry(0.34, 16, 12), m);
-    bulb.position.set(PX[0] + LX[0] * (k - 2) * 1.3 - TX[0] * 0.4, 7.2, PZ[0] + LZ[0] * (k - 2) * 1.3 - TZ[0] * 0.4);
-    startLights.push(m);
+  // Five columns of two big lights on a black board, facing the grid, plus repeater gantries beside the grid so
+  // every car (and every camera) can see them go out. Each column shares one material, so all copies switch together.
+  const board = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.7 });
+  const lightMats = [...Array(5)].map(() => new THREE.MeshStandardMaterial({ color: 0x220505, emissive: 0xff1a0d, emissiveIntensity: 0 }));
+  startLights.push(...lightMats);
+  const bulbG = new THREE.SphereGeometry(0.42, 16, 12);
+  const lightRow = (cx, cy, cz, lx, lz, tx, tz, size) => {
+    const b = add(new THREE.BoxGeometry(5 * 1.25 * size + 0.4, 2.1 * size, 0.2), board);
+    b.rotation.y = Math.atan2(-lz, lx); b.position.set(cx - tx * 0.35, cy, cz - tz * 0.35);
+    for (let k = 0; k < 5; k++) for (const dy of [-0.5, 0.5]) {
+      const bulb = add(bulbG, lightMats[k]); bulb.scale.setScalar(size);
+      bulb.position.set(cx + lx * (k - 2) * 1.25 * size - tx * 0.5, cy + dy * size, cz + lz * (k - 2) * 1.25 * size - tz * 0.5);
+    }
+  };
+  lightRow(PX[0], 6.4, PZ[0], LX[0], LZ[0], TX[0], TZ[0], 1);
+  for (const back of [45, 95]) for (const sd of [1, -1]) {           // repeaters on poles beside the grid
+    const j = idx(-back), x = PX[j] + LX[j] * sd * (HW + 1.6), z = PZ[j] + LZ[j] * sd * (HW + 1.6);
+    const post = add(new THREE.BoxGeometry(0.25, 4.2, 0.25), steel); post.position.set(x, 2.1, z);
+    lightRow(x, 4.4, z, LX[j], LZ[j], TX[j], TZ[j], 0.45);
   }
 
   // trackside boards
@@ -524,7 +564,15 @@ let season = null;                              // championship across all circu
 let sc = null, scAt = Infinity, scUsed = false; // safety car
 let red = null, redUsed = false;                  // red flag
 let vsc = null, vscN = 0;                          // virtual safety car: everyone slows to VSC_V, no overtaking
-const VSC_V = 50;                                  // ~180 km/h top speed under the VSC
+const VSC_V = 50;
+const YEL_V = 55;                                  // yellow flag zone: every car held to ~200 km/h
+// Every car slows for a yellow flag on its own: braking starts in time to be at YEL_V when the zone begins.
+function yellowCap(c) {
+  const Y = trackside?.yellow; if (!Y || sc || state !== 'race' || c.finished) return Infinity;
+  const i = idx(c.prog), n = Math.round(250 / DS);
+  for (let k = 0; k < n; k++) if (Y[(i + k) % N]) return Math.sqrt(YEL_V * YEL_V + 2 * 22 * k * DS);
+  return Infinity;
+}                                  // ~180 km/h top speed under the VSC
 const timed = () => !!SESS[sess].timed;
 
 function newWeekend(full) {
@@ -762,6 +810,7 @@ function addDamage(c, part, amt) {
   if (amt <= 0.02 || c.isSC || c.dnf || state !== 'race') return;
   const before = c.dmg[part], after = Math.min(1, before + amt);
   c.dmg[part] = after;
+  if ((part === 'fw' || part === 'rw') && before < 0.45 && after >= 0.45) dropDebris(c);   // a wing breaks up
   const fx0 = Math.sin(c.th), fz0 = Math.cos(c.th), off = part === 'fw' ? 2.7 : part === 'rw' ? -2.5 : 0, v = Math.max(0, c.v);
   for (let e = 0; e < 16; e++) {
     const r = () => (Math.random() - 0.5) * 6;
@@ -1041,13 +1090,35 @@ function wearTyres(c, dt) {
 }
 
 // ───────────────────────── safety car ─────────────────────────
-function deployVSC() {
+function deployVSC(why = null) {
   if (vsc || sc || red || vscN >= 2 || timed() || state !== 'race') return;
   const lead = order()[0];
   if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;
   vscN++; vsc = { t: 0, end: 22 + Math.random() * 20, ending: false };
-  say('vsc', [['ENG', 'VSC, VSC. Virtual safety car. Slow down, stay above the delta, no overtaking.'], ['DRV', 'Copy.']], { prio: 3, cool: 5 });
+  fia('RACE CONTROL', why ? `VIRTUAL SAFETY CAR DEPLOYED · ${why}` : 'VIRTUAL SAFETY CAR DEPLOYED');
+  say('vsc', [['ENG', `${why ? 'Debris on track. ' : ''}VSC, VSC. Virtual safety car. Slow down, stay above the delta, no overtaking.`], ['DRV', 'Copy.']], { prio: 3, cool: 5 });
 }
+// A wing coming off leaves carbon on the track: the pieces lie there, and in a race the virtual safety car comes
+// out while the marshals clear them. They are gone when the VSC ends (or after a while without one).
+const debris = [];
+const debrisG = new THREE.BoxGeometry(0.42, 0.05, 0.22), debrisM = new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.5, metalness: 0.3 });
+function dropDebris(c) {
+  for (let k = 0; k < 7; k++) {
+    const m = new THREE.Mesh(k % 3 ? debrisG : debrisG, k % 3 ? debrisM : paintOf(c));
+    const a = Math.random() * 6.3, r = 1 + Math.random() * 5;
+    m.position.set(c.x + Math.cos(a) * r, 0.04, c.z + Math.sin(a) * r); m.rotation.y = a * 3; m.scale.setScalar(0.6 + Math.random());
+    scene.add(m); debris.push({ m, t: 0 });
+  }
+  deployVSC('DEBRIS ON TRACK');
+}
+function updateDebris(dt) {
+  for (let k = debris.length - 1; k >= 0; k--) {
+    const d = debris[k]; d.t += dt;
+    if ((d.t > 6 && !vsc) || d.t > 60) { scene.remove(d.m); debris.splice(k, 1); }
+  }
+}
+const paintCache = new Map();
+const paintOf = c => { if (!paintCache.has(c.team.id)) paintCache.set(c.team.id, new THREE.MeshStandardMaterial({ color: c.team.primary, roughness: 0.4 })); return paintCache.get(c.team.id); };
 function updateVSC(dt) {
   vsc.t += dt;
   if (!vsc.ending && vsc.t > vsc.end - 8) { vsc.ending = true; say('vscEnd', [['ENG', 'VSC ending. Be ready, green flag any moment.']], { prio: 2, cool: 4 }); }
@@ -1363,9 +1434,9 @@ function updateRetired(c, dt) {
 function aiIncident() {
   nextIncident = raceT + 70 + Math.random() * 120;
   const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.finished && !c.dnf && c.dmg.fw < 0.3);
-  if (!pool.length || Math.random() < 0.4) return;
-  if (Math.random() < 0.15) { const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.55) deploySC(); else deployVSC(); return; }
-  addDamage(pool[Math.floor(Math.random() * pool.length)], 'fw', 0.45 + Math.random() * 0.3);
+  // AI cars never hit each other: the only incident is now and then a car going off on its own (a spin into the wall)
+  if (!pool.length || Math.random() < 0.9) return;
+  const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.55) deploySC(); else deployVSC();
 }
 // a car that is a lap down on the leader (it may unlap itself behind the safety car, once)
 function lapped(c) {
@@ -1413,7 +1484,7 @@ function updatePlayer(p, dt, live) {
   let sIn = live ? ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) : 0;
   if (live && wheelIn) sIn = wheelIn;                                  // on-screen steering wheel (analogue)
   if (live && !p.finished) {
-    if (A.brake && p.v > cornerSpeed(p.ti, 22 * grip, 26 * grip, 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
+    if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.9 * grip, 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
     if (A.steer && p.v > 4) {                                                                            // steering assist: nudge towards the racing line
       const la = idx(p.ti + 3 + p.v / 9), a = clamp(wrapPi(Math.atan2(TX[la], TZ[la]) - p.th) * 2.2 - (p.d - LD[la]) * 0.07, -1, 1);
       sIn = clamp(sIn * 0.75 + a * (sIn ? 0.45 : 0.9), -1, 1);
@@ -1430,37 +1501,58 @@ function updatePlayer(p, dt, live) {
   p.lock = !A.abs && brk && vf > 6 && p.brk > 0.5 + 0.5 * Math.min(1, sp / 55) - 0.2 * wx.wet;
   // without traction control, full throttle out of slow corners spins the rears
   const spin = !A.tc && thr && p.onTrack && sp < 34 ? (1 - sp / 34) * (0.3 + Math.abs(p.steer)) * (1 + 0.6 * wx.wet) : 0;
-  const aLat = (p.onTrack ? 20 + 0.22 * sp : p.gravel ? 8 : 11) * (p.onTrack ? grip : 1) * (p.lock ? 0.35 : 1);
-  p.th += p.steer * (aLat / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
-  if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
-
-  // slipstream: tucked in behind another car there is less drag
-  let tow = 0;
+  // slipstream: tucked in behind another car there is less drag; dirty air: close behind in a corner, less downforce
+  let tow = 0, dirty = 0;
   for (const o of cars) {
     if (o === p || o.pit) continue;
     const rx = o.x - p.x, rz = o.z - p.z, lon = rx * fx + rz * fz, lat = rx * fz - rz * fx;
     if (lon > 3 && lon < 42 && Math.abs(lat) < 1.6) tow = Math.max(tow, 1 - lon / 42);
+    if (lon > 2 && lon < 25 && Math.abs(lat) < 2.5) dirty = Math.max(dirty, 1 - lon / 25);
   }
-  p.tow = sp > 30 ? tow : 0;
+  p.tow = sp > 30 ? tow : 0; p.dirty = dirty;
+
+  p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
+  p.ers = clamp(p.ers + ERS_RATE(p.boost, brkIn > 0) * dt, 0, 1);
+  const top = state === 'formation' ? formationTop(p) : p.cool ? 34 : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);   // cool-down: ~120 km/h
+
+  // Yellow flag: the car is slowed automatically to YEL_V through the zone (and no overtaking, see flags).
+  const yCap = yellowCap(p), yel = yCap < Infinity;
+  if (yel && !p.yelSaid) { p.yelSaid = true; say('yel', [['ENG', 'Yellow flag ahead. The car slows itself down, no overtaking.']], { prio: 2, cool: 12 }); }
+  if (!yel) p.yelSaid = false;
+  // Cornering. Grip comes from the tyres and the downforce; whatever braking or driving uses is not there for
+  // turning (trail-brake too hard and the car pushes on). The front wheels ask for a turn from the steering angle
+  // (3.6 m wheelbase); if that needs more grip than there is, the front slides wide: understeer.
+  const mu = (p.onTrack ? latGrip(sp, dirty) * grip : p.gravel ? 8 : 11) * (p.lock ? 0.35 : 1);
+  // (throttle counts for less than the brake: the gas is on/off on keys and touch, where a driver would feed it in)
+  const bUse = brk ? Math.max(0.35, p.brk) * Math.min(1, brakeDecel(sp) * grip / mu) : 0, tUse = thr ? Math.min(1, driveAcc(sp, top) / mu) : 0;
+  const latAvail = mu * Math.sqrt(Math.max(0.35, 1 - 0.85 * bUse * bUse - 0.3 * tUse * tUse));
+  const delta = p.steer * (0.3 - 0.18 * Math.min(1, sp / 70));          // road-wheel angle: full lock in hairpins, small at speed
+  const yMax = latAvail / Math.max(sp, 4);
+  const yaw = clamp(vf * Math.tan(delta) / 3.6, -yMax, yMax);
+  p.under = Math.abs(vf * Math.tan(delta) / 3.6) > yMax * 1.1 && sp > 15;
+  p.th += yaw * dt;
+  if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
 
   fx = Math.sin(p.th); fz = Math.cos(p.th);
   const lx = fz, lz = -fx;
   vf = p.vx * fx + p.vz * fz;
   let vl = p.vx * lx + p.vz * lz;
 
-  p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
-  p.ers = clamp(p.ers + ERS_RATE(p.boost, brkIn > 0) * dt, 0, 1);
-  const top = state === 'formation' ? formationTop(p) : p.cool ? 34 : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);   // cool-down: ~120 km/h
-  if (thr && (!p.finished || p.cool)) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
+  const pTop = state === 'formation' || p.cool || p.finished ? top : (p.boost ? VMAX + 7 : VMAX) + (p.otm ? 2.5 : 0);   // engine power, as the top speed it gives
+  if (thr && (!p.finished || p.cool)) vf += Math.max(0, Math.min(driveAcc(vf, pTop), top > pTop ? Infinity : driveAcc(vf, top))) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
   if (brk || p.finished && vf > top) {
-    if (vf > 0.5) vf = Math.max(0, vf - (28 + 0.3 * vf) * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
+    if (vf > 0.5) vf = Math.max(0, vf - brakeDecel(vf) * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
   }
-  vf -= (0.0016 * (1 - 0.4 * p.tow) * vf * Math.abs(vf) + Math.sign(vf) * 1.2) * dt;
+  vf -= dragOf(vf, p.tow, p.drsOpen) * dt;
+  if (vf > yCap) vf = Math.max(yCap, vf - 30 * dt);        // automatic braking for the yellow flag
   if (!thr && !brk && Math.abs(vf) < 0.3) vf = 0;
   if (!p.onTrack && sp > 22) vf -= vf * 1.5 * dt;        // grass is slow
   if (p.gravel) vf -= (vf * 0.32 + Math.sign(vf) * 1.5) * dt; // gravel drags: flat out you settle near 90 km/h and can drive back on
-  vl *= Math.exp(-(p.onTrack ? 10 * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin) : p.gravel ? 3 : 4) * dt);
+  // The tyres pull the sideways slide back in, but only as hard as the grip left over allows: past the limit the
+  // car slides and has to be caught. Wheelspin (no traction control) takes most of the rear's grip away.
+  if (p.onTrack) { const cap = latAvail * (1 - 0.75 * Math.min(1, spin)); vl -= Math.sign(vl) * Math.min(Math.abs(vl) * 12, cap) * dt; }
+  else vl *= Math.exp(-(p.gravel ? 3 : 4) * dt);
 
   p.vx = fx * vf + lx * vl; p.vz = fz * vf + lz * vl;
   p.x += p.vx * dt; p.z += p.vz * dt; p.v = vf;
@@ -1506,7 +1598,7 @@ function updatePlayer(p, dt, live) {
   }
   p.dmgCool -= dt;
   p.roll += (-p.steer * Math.min(1, sp / 40) * 0.03 - p.roll) * Math.min(1, 8 * dt);
-  p.steerVis = p.steer * (0.34 - 0.2 * Math.min(1, sp / VMAX));
+  p.steerVis = p.steer * (0.34 - 0.2 * Math.min(1, sp / 70));
 }
 
 // ───────────────────────── flags for every car ─────────────────────────
@@ -1552,12 +1644,12 @@ function updateAI(c, dt) {
   if (c.dnf) { updateRetired(c, dt); return; }
   const i = idx(c.prog);
   const g = clamp(gripOf(c), 0.5, 1.1);
-  const lat = 27 * c.skill * c.skill * g, brake = 34 * c.skill * g;
+  const sLat = c.skill * c.skill * g * 0.98, sBrk = c.skill * g * 0.9;    // the same car model, scaled by skill
   let top = ((VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.drsOpen ? 1.06 : 1) + (c.otm ? 2.5 : 0)) * (c.finished ? 0.45 : 1);
   if (sc) top = Math.min(top, 62);
-  if (c.flag === 'yellow') top *= 0.86;                    // lift through the yellow zone
+  if (c.flag === 'yellow') top = Math.min(top, YEL_V);       // yellow flag: slowed automatically (and before it, below)
   if (vsc) top = Math.min(top, VSC_V - 1);
-  let vt = cornerSpeed(i, lat, brake, top), tow = 0;
+  let vt = Math.min(aeroCornerSpeed(i, sLat, top), yellowCap(c)), tow = 0;
   let target = sc ? 0 : clamp(KAP[(i + 6) % N] * 260 + c.lane, -(HW - 1.6), HW - 1.6);
   if (c.finished) { top = Math.min(top, 34); target = Math.abs(KAP[i]) < 0.002 ? Math.sin(raceT * 0.9 + c.skill * 9) * 3.5 : 0; }   // cool-down lap: easy pace, weaving to pick up rubber
   if (c.flag === 'blue') {                                 // move over to the side the leader is not on, and lift
@@ -1567,7 +1659,7 @@ function updateAI(c, dt) {
   }
   const unlapping = sc && sc.unlap && !sc.ending && lapped(c);
   if (unlapping) {                                         // waved past: up the side of the queue at a steady pace
-    vt = Math.min(vt, cornerSpeed(i, lat, brake, 46)); target = (c.slotLane >= 0 ? 1 : -1) * (HW - 2.2);
+    vt = Math.min(vt, aeroCornerSpeed(i, sLat, 46)); target = (c.slotLane >= 0 ? 1 : -1) * (HW - 2.2);
     if (relGap(sc.car, c) * DS < -25) c.unlapped = true;   // past the safety car: from here on it queues like everyone
   }
   for (const o of (unlapping ? [] : sc ? [...cars, sc.car] : cars)) {
@@ -1598,8 +1690,8 @@ function updateAI(c, dt) {
   if (c.boost) { top += 7; vt = Math.max(vt, top); }
   c.ers = clamp(c.ers + ERS_RATE(c.boost, c.v > vt + 1) * dt, 0, 1);
   c.d += clamp(target - c.d, -4.5 * dt, 4.5 * dt);
-  if (c.v < vt) c.v = Math.min(vt, c.v + 25 * c.skill * (c.boost ? 1.36 : 1) * Math.max(0.05, 1 - (c.v / (top + 2)) ** 2) * dt);
-  else c.v = Math.max(vt, c.v - brake * dt);
+  if (c.v < vt) c.v = Math.min(vt, c.v + Math.max(0.3, driveAcc(c.v, top + 2) - dragOf(c.v)) * c.skill * dt);
+  else c.v = Math.max(vt, c.v - brakeDecel(c.v) * sBrk * dt);
   c.prog += c.v * dt / DS;
   const before = c.th;
   trackPos(c.prog, c.d, c);
@@ -1939,6 +2031,7 @@ function startSeason() {
 }
 function startSession() {
   saveProgress(wk.i);
+  for (const d of debris) scene.remove(d.m); debris.length = 0;
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   qs = sess === 'quali' ? { seg: 1 } : null;
   secBest = [0, 0, 0];
@@ -2036,6 +2129,16 @@ function updateCoolDown(dt) {
   if ((p.prog - p.cool.s0) * DS > TRACK_LEN * 0.85 || p.cool.t > 100) endSession();
 }
 
+// The flag the marshal on the start/finish stand waves: red, chequered, yellow (safety car, VSC or a yellow at the
+// line), green for the first seconds after the start.
+function lineFlag() {
+  if (state === 'menu' || state === 'podium') return null;
+  if (red) return 'red';
+  if ((timed() && flag) || (!timed() && cars.some(c => c.finished && !c.isSC)) || state === 'finished' || state === 'parc') return 'chequered';
+  if (sc || vsc || trackside?.yellow[0] || trackside?.yellow[idx(-20)]) return 'yellow';
+  if (state === 'race' && !timed() && raceT < 6) return 'green';
+  return null;
+}
 function setLights(n) {
   [...$('lights').children].forEach((el, i) => el.classList.toggle('on', i < n));
   startLights.forEach((m, i) => { m.emissiveIntensity = i < n ? 3 : 0; });
@@ -2385,7 +2488,7 @@ function updateCamera(dt) {
 // ───────────────────────── main loop ─────────────────────────
 function step(dt) {
   intro.update(dt);
-  if (trackside && player) { marshalFlag = trackside.update(dt, { cars, sc, player, race: state === 'race' && !timed(), racing: state === 'race' && raceT > 8 }); if (state === 'race' && !paused) carFlags(dt); }
+  if (trackside && player) { marshalFlag = trackside.update(dt, { cars, sc, player, race: state === 'race' && !timed(), racing: state === 'race' && raceT > 8, lineFlag: lineFlag() }); if (state === 'race' && !paused) carFlags(dt); }
   if (state === 'menu') { menuT += dt; return; }
   if (state === 'podium') { podium.update(dt); return; }
   if (state === 'parc') { parc.t += dt; if (parc.t > 7) endParc(); return; }
@@ -2396,7 +2499,7 @@ function step(dt) {
   if (state === 'countdown') {
     cdT += dt;
     if (cdT < goAt) setLights(clamp(Math.floor(cdT), 0, 5));
-    else { setLights(0); $('lights').classList.remove('show'); state = 'race'; raceT = 0; showMsg('GO!', 1.1, false, 'Lights out! Go, go, go!'); rr.startPos = order().indexOf(p) + 1; rr.pos = rr.startPos; rr.start = false; }
+    else { setLights(0); setTimeout(() => { if (state !== 'countdown') $('lights').classList.remove('show'); }, 1600); state = 'race'; raceT = 0; showMsg('GO!', 1.1, false, 'Lights out! Go, go, go!'); rr.startPos = order().indexOf(p) + 1; rr.pos = rr.startPos; rr.start = false; }
     updatePlayer(p, dt, false);
   } else {
     raceT += dt;
@@ -2406,6 +2509,7 @@ function step(dt) {
     if (!p.pit) collide(p);
     if (sc) updateSC(dt);
     if (vsc) updateVSC(dt);
+    updateDebris(dt);
     if (player.cool && state === 'race') updateCoolDown(dt);
     if (!T && state === 'race' && raceT > scAt) {   // the safety car comes out for a car that crashed out
       scAt = Infinity;
@@ -2548,4 +2652,4 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { step: dt => step(dt), makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

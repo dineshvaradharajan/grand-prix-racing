@@ -34,6 +34,10 @@ Weekends and championships are saved at the start and end of every session (up t
 - Safety car: may come out at random or after a heavy crash. No overtaking it (5 s penalty).
 - Track limits in races: three warnings, then 5 s for each further offence. Running into the back of a car or hitting the wall also costs 5 s (in practice and qualifying a wall hit deletes the lap). Penalties are added to your finishing time.
 - FIA race control: every penalty, deleted lap and black-and-white flag appears in a blue stewards' box under the session banner, as on the broadcast.
+- Handling: an F1-style car model shared by you and the AI. Downforce makes grip grow with speed (about 2.4 g in a hairpin, up to 5.6 g in fast corners); braking is about 2 g at low speed and over 5 g from top speed; acceleration is traction-limited off the line and power-limited higher up (about 345 km/h at most with DRS and a tow). Braking or accelerating uses grip that is then not there for turning, too much steering lock makes the front slide wide (understeer), and a slide has to be caught. Close behind another car in a corner the dirty air costs downforce.
+- Flags: under a yellow flag every car slows itself to about 200 km/h before the zone and through it (no overtaking). A wing breaking off leaves debris on the track, which brings out the virtual safety car. A flag marshal on a stand at the start/finish line waves the green flag at the start, yellow, red and the chequered flag.
+- Start lights: five big lights on the gantry over the line, with repeaters beside the grid; the on-screen lights stay up, dark, for a moment after they go out.
+- AI cars do not hit each other; now and then one goes off on its own.
 - Boost: every car, AI included, has the same energy store: about 8 s of boost when full, recharged under braking.
 - Car numbers: every driver has their own number. Five of the downloaded models (Audi, Cadillac, Ferrari, McLaren, Mercedes) redraw the number and name for the second driver; the others have it painted into the livery.
 - Cars: the wheels of every model spin and the fronts steer; every car has the same detailed steering wheel (drawn only up close).
