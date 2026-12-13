@@ -20,6 +20,7 @@ W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q 
 Grand Prix weekend = Practice 1, 2 and 3 (3:00 each) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
 Leaving the track in practice/qualifying deletes that lap. "Quick race" skips straight to the race.
 "Championship" runs a full weekend at every circuit in turn and carries the points between rounds.
+Weekends and championships are saved at the start and end of every session (up to five saves). CONTINUE in the main menu picks one up again.
 
 ## Race features
 - Weather: Dry, Wet, or Changeable (rain comes and goes; the track takes time to soak and to dry).
@@ -29,9 +30,13 @@ Leaving the track in practice/qualifying deletes that lap. "Quick race" skips st
 - Damage: hitting the barriers or other cars damages the front wing, rear wing or floor (bars on the tyre diagram, and smoke or sparks when it's bad). Damage costs grip. Big wing damage brings a box call; a new nose or rear wing is fitted at the stop (adds a few seconds). The floor can't be fixed. AI cars pick up damage too and pit for repairs.
 - Podium: after the race the top three drivers celebrate on the podium beside the start straight, with trophies, champagne, confetti and fireworks. Their cars are parked in front and the rest go back to the garages. Enter or RESULTS continues. Fireworks also go off over the finish line when you finish in the top three.
 - Cameras: Chase, Far chase, Cockpit, T-cam, TV, Nose and Helicopter. Press C to step through them (a list shows which one is on), the pause menu picks one directly, and holding B looks behind.
-- Pit stops: drive into the pit lane yourself. When your tyres are worn (or you've asked for a stop) a blue PIT ENTRY sign counts down the distance and shows which side to keep to; the entry is marked with chevrons, a dashed line and PIT IN on the tarmac. Once you're in, the pit limiter takes over (80 km/h), the car stops in your team's box (every team has its own garage with its colours, name and number, and yours has a yellow YOUR BOX marker and the crew waiting outside), and you pick the tyre (1–4, click/tap, or Q for the suggested one; it picks the suggestion after 6 s). The crew change the tyres and release you at the pit exit. Q on track still requests a stop in advance, and the car is then steered in automatically. AI cars pit for wear and weather.
+- Pit stops: drive into the pit lane yourself. When your tyres are worn (or you've asked for a stop) a blue PIT ENTRY sign counts down the distance and shows which side to keep to; the entry is marked with chevrons, a dashed line and PIT IN on the tarmac. Once you're in you control the speed (gas and brake; the lane steers for you). Press L or the PIT LIMITER button to hold 80 km/h: without it you will be speeding (a 5 s penalty in a race). The car stops in your team's box (every team has its own garage with its colours, name and number, and yours has a yellow YOUR BOX marker and the crew waiting outside), and you pick the tyre (1–4, click/tap, or Q for the suggested one; it picks the suggestion after 6 s). The crew change the tyres and release you at the pit exit. Q on track still requests a stop in advance, and the car is then steered in automatically. AI cars pit for wear and weather.
 - Safety car: may come out at random or after a heavy crash. No overtaking it (5 s penalty).
-- Track limits in races: three warnings, then 5 s for each further offence. Running into the back of a car also costs 5 s. Penalties are added to your finishing time.
+- Track limits in races: three warnings, then 5 s for each further offence. Running into the back of a car or hitting the wall also costs 5 s (in practice and qualifying a wall hit deletes the lap). Penalties are added to your finishing time.
+- FIA race control: every penalty, deleted lap and black-and-white flag appears in a blue stewards' box under the session banner, as on the broadcast.
+- Boost: every car, AI included, has the same energy store: about 8 s of boost when full, recharged under braking.
+- Car numbers: every driver has their own number. Five of the downloaded models (Audi, Cadillac, Ferrari, McLaren, Mercedes) redraw the number and name for the second driver; the others have it painted into the livery.
+- Cars: the wheels of every model spin and the fronts steer; every car has the same detailed steering wheel (drawn only up close).
 - Assists (menu): braking, steering, ABS, traction control, racing line (green = flat out, yellow = slow corner, red = brake).
 
 ## Using downloaded car models

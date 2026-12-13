@@ -34,7 +34,7 @@ export function makeRadio({ $, getCtx, muted, voiceOn }) {
   }
   function startLine() {
     const [w, text] = cur.lines[lineI];
-    who.textContent = w === 'DRV' ? `CAR ${team.num} · ${driver.first} ${driver.last}`.toUpperCase() : 'RACE ENGINEER';
+    who.textContent = w === 'DRV' ? `CAR ${driver.num ?? team.num} · ${driver.first} ${driver.last}`.toUpperCase() : 'RACE ENGINEER';
     box.classList.toggle('drv', w === 'DRV');
     txt.textContent = `“${text}”`;
     box.classList.remove('hidden'); box.classList.add('talk');

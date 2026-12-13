@@ -41,7 +41,10 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 .tile small { text-transform: none; letter-spacing: .03em; font-size: 13px; }
 .tile:hover, .tile:focus-visible { transform: translateY(-4px); background: rgba(225, 6, 0, .85); outline: none; }
 .tile.alt { border-bottom-color: #fff; }
-.tile.cont { grid-column: 1 / -1; min-height: 0; padding: 14px 20px; background: rgba(225, 6, 0, .7); }
+#contList { grid-column: 1 / -1; display: grid; gap: 8px; }
+#contList:empty { display: none; }
+.tile.cont { min-height: 0; padding: 12px 20px; background: rgba(225, 6, 0, .7); }
+.tile.cont b { font-size: 18px; }
 .tile.alt:hover { background: rgba(255, 255, 255, .2); }
 
 #mHead { position: absolute; left: 0; right: 0; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 20px;
@@ -489,3 +492,12 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
   #tyreTemp i { font-size: 11px; padding: 3px 0; }
   #limBtn { right: 110px; bottom: 112px; }
 }
+
+/* FIA race control box: blue, under the session banner */
+#fia { position: absolute; left: 50%; top: 64px; transform: translate(-50%, -8px); width: min(560px, calc(100vw - 40px)); z-index: 7; opacity: 0; pointer-events: none;
+  transition: opacity .25s, transform .25s; background: linear-gradient(180deg, #0b3b8f, #072a68); color: #fff; border-left: 5px solid #5fb6ff; border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+#fia.show { opacity: 1; transform: translate(-50%, 0); }
+#fia .fiaTop { display: flex; align-items: center; gap: 10px; padding: 6px 12px 4px; font-size: 11px; letter-spacing: .16em; font-weight: 700; color: #bcdcff; border-bottom: 1px solid rgba(255, 255, 255, .15); }
+#fia .fiaTop b { background: #fff; color: #072a68; padding: 1px 6px; border-radius: 2px; letter-spacing: .08em; font-style: italic; }
+#fiaText { padding: 7px 12px 9px; font-size: 15px; font-weight: 700; letter-spacing: .03em; line-height: 1.3; }
+@media (max-height: 520px) { #fia { top: 46px; } #fiaText { font-size: 13px; } }

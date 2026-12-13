@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=16';
+import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=19';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
 import { initMenu } from './menu.js?v=10';
-import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=9';
-import { makeRadio } from './radio.js?v=9';
+import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=10';
+import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=2';
@@ -531,7 +531,8 @@ function newWeekend(full) {
   const k = DIFFS[opts.diff].k, me = myEntry(), rivals = ENTRIES.filter(e => e !== me);
   for (let i = rivals.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rivals[i], rivals[j]] = [rivals[j], rivals[i]]; }
   if (season) { if (season.order) rivals.sort((a, b) => season.order.indexOf(a.id) - season.order.indexOf(b.id)); else season.order = rivals.map(e => e.id); }
-  wk = { full, list: full ? ['fp1', 'fp2', 'fp3', 'quali', 'sprint', 'race'] : ['race'], i: 0, skill: {}, pts: {}, grid: [...rivals, me] };
+  const sid = season ? (season.sid ||= String(Date.now())) : String(Date.now());
+  wk = { sid, full, list: full ? ['fp1', 'fp2', 'fp3', 'quali', 'sprint', 'race'] : ['race'], i: 0, skill: {}, pts: {}, grid: [...rivals, me] };
   rivals.forEach((e, i) => { wk.skill[e.id] = skillAt(i) * k; });
 }
 // kind: 'menu' (showroom grid) or a session id. Timed sessions spread the cars round the lap; races use the grid order.
@@ -673,6 +674,8 @@ const PEN_RADIO = {
     ['Speeding in the pit lane, five seconds. The limiter has to be on all the way to the exit line.', 'Ugh. Understood.']],
   'VSC SPEEDING': [['Five seconds, too fast under the virtual safety car. Keep to the delta.', 'I thought it was ending!']],
   'OVERTAKING UNDER VSC': [['Five second penalty for overtaking under the VSC. No passing until green.', 'Copy, sorry.']],
+  'WALL CONTACT': [['Five seconds for hitting the wall. Keep it off the barriers.', 'Copy. It bit me there.'],
+    ['The stewards have given us five seconds, wall contact. Clean laps now.', 'Understood.']],
   'IGNORING BLUE FLAGS': [["Five seconds for ignoring blue flags. When you see blue, let them through.", 'They were too far back to move over!'],
     ['The stewards have given us five seconds for blue flags. Let the leaders past.', 'Copy, copy.']],
 };
@@ -717,7 +720,22 @@ function applyGridPens() {                              // before the sprint or 
   }
 }
 const surname = c => (c.driver && c.driver.last) || c.name;
+// FIA race control: penalties and deleted laps appear in a blue box under the session banner, like the stewards'
+// messages on a broadcast. One at a time, each for a few seconds.
+const fiaQ = []; let fiaT = 0;
+function fia(head, text) {
+  fiaQ.push([head, text]); if (fiaQ.length === 1) fiaNext();
+}
+function fiaNext() {
+  const box = $('fia'); clearTimeout(fiaT);
+  if (!fiaQ.length) { box.classList.remove('show'); return; }
+  const [head, text] = fiaQ[0];
+  $('fiaHead').textContent = head; $('fiaText').textContent = text; box.classList.add('show');
+  fiaT = setTimeout(() => { fiaQ.shift(); box.classList.remove('show'); fiaT = setTimeout(fiaNext, 400); }, 6000);
+}
+const fiaWho = c => `CAR ${c.driver?.num ?? c.team.num} (${c.code || c.name})`;
 function penalise(sec, why, c = player) {
+  fia("STEWARDS' DECISION", `${sec} SECOND TIME PENALTY FOR ${fiaWho(c)} · ${why}`);
   const lp = LIC_PTS[why] || 0;
   c.penCount = (c.penCount || 0) + 1;
   if (c.entry && lp) { licence[c.entry.id] = (licence[c.entry.id] || 0) + lp; saveLicence(); }
@@ -901,7 +919,20 @@ function updatePit(c, dt) {
     }
     if (P.ph === 'out' && s > PIT.out) vt = VMAX * 0.75;
     pitSpeedCheck(c, s);
-    c.v = c.v < vt ? Math.min(vt, c.v + 16 * dt) : Math.max(vt, c.v - 30 * dt);
+    if (c.isPlayer && state === 'race') {
+      // You drive the pit lane: gas and brake as on track, steering follows the lane. The limiter holds PIT.v;
+      // without it the car keeps accelerating and you are speeding. Only the last metres into the box are automatic.
+      const thr = keys.KeyW || keys.ArrowUp, brk = keys.KeyS || keys.ArrowDown || keys.Space;
+      const top = P.lim ? PIT.v : P.ph === 'out' && s > PIT.out ? VMAX * 0.8 : VMAX * 0.6;
+      if (c.v > top) c.v = Math.max(top, c.v - (brk ? 32 : P.lim ? 10 : 3) * dt);
+      else c.v = clamp(c.v + (brk ? -32 : thr ? 14 : -3) * dt, 0, top);
+      if (P.ph === 'in') {
+        const cap = vt;                                     // the automatic stop into the box (and behind a teammate)
+        const dist = (boxAt(c.team) - s) * DS;
+        if (dist < 25) c.v = Math.max(Math.min(c.v, cap), Math.min(cap, 3));
+      }
+      if (s >= PIT.in && s <= PIT.out && !P.limSaid && !P.lim && c.v > PIT.v * 0.9) { P.limSaid = true; say('limHow', [['ENG', `Pit limiter! ${Math.round(PIT.v * 3.6)} kilometres an hour, press L or the limiter button.`]], { prio: 3, cool: 3 }); }
+    } else c.v = c.v < vt ? Math.min(vt, c.v + 16 * dt) : Math.max(vt, c.v - 30 * dt);
   }
   c.prog += c.v * dt / DS;
   const sn = relS(c.prog);
@@ -1373,6 +1404,8 @@ function resetPlayer() {
 }
 
 // ───────────────────────── physics ─────────────────────────
+// Energy store for boost, shared rules for every car: a full store gives ~8 s of boost; braking harvests it back.
+const ERS_RATE = (boosting, braking) => boosting ? -0.12 : braking ? 0.3 : 0.05;
 function updatePlayer(p, dt, live) {
   const A = opts.assist, grip = gripOf(p);
   let thr = live && (keys.KeyW || keys.ArrowUp) ? 1 : 0;
@@ -1386,7 +1419,7 @@ function updatePlayer(p, dt, live) {
       sIn = clamp(sIn * 0.75 + a * (sIn ? 0.45 : 0.9), -1, 1);
     }
   }
-  p.steer += (sIn - p.steer) * Math.min(1, (sIn ? 7 : 10) * dt);
+  p.steer += (sIn - p.steer) * Math.min(1, (wheelIn ? 16 : sIn ? 7 : 10) * dt);   // the touch wheel answers faster
   p.brk += (brkIn - p.brk) * Math.min(1, (brkIn ? 5 : 14) * dt);       // brake pressure builds over ~0.3 s
   const brk = brkIn;
 
@@ -1416,7 +1449,7 @@ function updatePlayer(p, dt, live) {
   let vl = p.vx * lx + p.vz * lz;
 
   p.boost = thr && (keys.ShiftLeft || keys.ShiftRight) && p.ers > 0.02 && p.onTrack;
-  p.ers = clamp(p.ers + (p.boost ? -0.22 : 0.05) * dt, 0, 1);
+  p.ers = clamp(p.ers + ERS_RATE(p.boost, brkIn > 0) * dt, 0, 1);
   const top = state === 'formation' ? formationTop(p) : p.cool ? 34 : ((p.boost ? VMAX + 7 : VMAX) * (1 + 0.045 * p.tow) * (p.drsOpen ? 1.06 : 1) + (p.otm ? 2.5 : 0)) * (p.finished ? 0.5 : 1);   // cool-down: ~120 km/h
   if (thr && (!p.finished || p.cool)) vf += Math.max(0, (p.boost ? 34 : 25) * (p.otm ? 1.15 : 1) * (1 - (vf / top) ** 2)) * dt * (p.onTrack ? 1 : p.gravel ? 0.75 : 0.45) * (spin > 0.3 ? 1 - 0.5 * Math.min(1, spin) : 1) * Math.min(1, 0.55 + 0.45 * grip + sp / 60);
   if (brk || p.finished && vf > top) {
@@ -1458,7 +1491,15 @@ function updatePlayer(p, dt, live) {
         const head = Math.abs(fx * LX[best] + fz * LZ[best]);
         if (vn > 12) say('wall', [['DRV', "I'm in the wall!"]], { prio: 3, cool: 8 });
         if (vn > 16 && !p.dnf && !p.crashed) crashOut(p, vn);    // a hard hit ends the race (or session)
-        else addDamage(p, head > 0.45 ? 'fw' : 'floor', (vn - 5) / 16);
+        else {
+          addDamage(p, head > 0.45 ? 'fw' : 'floor', (vn - 5) / 16);
+          // touching the wall is punished: five seconds in a race, the lap deleted in practice or qualifying
+          if (state === 'race' && !p.pit && raceT - (p.wallT ?? -99) > 4) {
+            p.wallT = raceT;
+            if (!timed()) penalise(5, 'WALL CONTACT');
+            else if (p.valid && p.lapCount >= 0) { p.valid = false; fia('RACE CONTROL', `${fiaWho(p)} · LAP TIME DELETED · WALL CONTACT`); say('wallLap', [['ENG', 'That lap is deleted, you touched the wall. Go again.']], { prio: 2, cool: 5 }); }
+          }
+        }
       }
       if (vn > 14 && live && !p.dnf && !p.crashed) deploySC();
     }
@@ -1551,8 +1592,13 @@ function updateAI(c, dt) {
     }
   }
   if (tow && vt >= top) vt = top * (1 + 0.03 * tow);
+  // Boost (ERS) by the same rules as the player: on straights while the store lasts, recharged under braking.
+  const live = state === 'race' && !c.finished && !sc && !vsc && c.flag !== 'yellow';
+  c.boost = live && vt >= top * 0.97 && c.v > 40 && c.ers > (c.boost ? 0.02 : 0.3);
+  if (c.boost) { top += 7; vt = Math.max(vt, top); }
+  c.ers = clamp(c.ers + ERS_RATE(c.boost, c.v > vt + 1) * dt, 0, 1);
   c.d += clamp(target - c.d, -4.5 * dt, 4.5 * dt);
-  if (c.v < vt) c.v = Math.min(vt, c.v + 25 * c.skill * Math.max(0.05, 1 - (c.v / (top + 2)) ** 2) * dt);
+  if (c.v < vt) c.v = Math.min(vt, c.v + 25 * c.skill * (c.boost ? 1.36 : 1) * Math.max(0.05, 1 - (c.v / (top + 2)) ** 2) * dt);
   else c.v = Math.max(vt, c.v - brake * dt);
   c.prog += c.v * dt / DS;
   const before = c.th;
@@ -1797,7 +1843,7 @@ addEventListener('keydown', e => {
 const touchOn = () => opts.touch === 1 || (opts.touch === 0 && matchMedia('(pointer: coarse)').matches);
 function applyTouch() { $('touch').classList.toggle('hidden', !touchOn()); $('hud').classList.toggle('touch', touchOn()); }
 // On-screen steering wheel: put a thumb anywhere on it and slide sideways; the wheel turns with the thumb, full
-// lock at 40% of the wheel's width either way. (Twisting about the centre was erratic: a thumb near the middle
+// lock at 25% of the wheel's width either way. (Twisting about the centre was erratic: a thumb near the middle
 // swung it from lock to lock.) A curve keeps the first part of the travel gentle for small corrections at
 // speed. Let go and it springs back to straight.
 let wheelIn = 0;
@@ -1805,11 +1851,11 @@ const wLeds = [...document.querySelectorAll('#wheel .wLeds circle')];
 {
   const W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110;
   let id = null, x0 = 0, range = 80;
-  const set = k => { k = clamp(k, -1, 1); svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.5; };
+  const set = k => { k = clamp(k, -1, 1); svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.15; };
   W.addEventListener('pointerdown', e => {
     e.preventDefault(); if (id !== null) return;
     try { W.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ }
-    id = e.pointerId; x0 = e.clientX; range = Math.max(50, W.getBoundingClientRect().width * 0.4); W.classList.add('held');
+    id = e.pointerId; x0 = e.clientX; range = Math.max(36, W.getBoundingClientRect().width * 0.25); W.classList.add('held');
   });
   W.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); set((e.clientX - x0) / range); } });
   const end = e => { if (e.pointerId !== id) return; id = null; W.classList.remove('held'); set(0); };
@@ -1844,36 +1890,48 @@ function startWeekend() { beginPlay(); newWeekend(opts.mode !== 1); startSession
 // A Grand Prix weekend or a championship is saved when each session starts and when it ends, so going back to the
 // menu or closing the page never loses it. CONTINUE in the main menu carries on from the next session (or replays
 // one that was left unfinished). Quick races are not saved.
-const SAVE = 'gp-progress';
-const loadProgress = () => { try { return JSON.parse(ls(SAVE) || 'null'); } catch (e) { return null; } };
+const SAVE = 'gp-progress', SAVE_MAX = 5;       // up to five saved weekends / championships, newest first
+const loadSaves = () => {
+  try { const v = JSON.parse(ls(SAVE) || '[]'); return Array.isArray(v) ? v : v ? [{ ...v, sid: 'old', at: 0 }] : []; } catch (e) { return []; }
+};
+const sidNow = () => (season ? season : wk).sid;
 function saveProgress(i) {                         // i: the session to carry on from
   if (!wk || !wk.full) return;
-  let sv;
+  const sid = sidNow(), saves = loadSaves().filter(v => v.sid !== sid);
+  let sv = null;
   if (i < wk.list.length) sv = { wk: { ...wk, i, grid: wk.grid.map(e => e.id) }, season, track: opts.track };
   else if (season && season.round < TRACKS.length - 1) sv = { wk: null, season: { ...season, round: season.round + 1 }, track: (season.start + season.round + 1) % TRACKS.length };
-  else { ls(SAVE, null); return; }                 // the weekend, or the whole championship, is over
-  sv.opts = { mode: opts.mode, team: opts.team, driver: opts.driver, laps: opts.laps, diff: opts.diff, weather: opts.weather };
-  ls(SAVE, JSON.stringify(sv));
+  if (sv) {                                        // (null: the weekend, or the whole championship, is over)
+    sv.sid = sid; sv.at = Date.now();
+    sv.opts = { mode: opts.mode, team: opts.team, driver: opts.driver, laps: opts.laps, diff: opts.diff, weather: opts.weather };
+    saves.unshift(sv);
+  }
+  ls(SAVE, JSON.stringify(saves.slice(0, SAVE_MAX)));
 }
-function resumeProgress() {
-  const sv = loadProgress(); if (!sv) return;
+function resumeProgress(sid) {
+  const sv = loadSaves().find(v => v.sid === sid); if (!sv) return;
   Object.assign(opts, sv.opts, { track: clamp(sv.track | 0, 0, TRACKS.length - 1) });
   setTrack(opts.track); season = sv.season;
   if (sv.wk) wk = { ...sv.wk, grid: sv.wk.grid.map(id => ENTRIES.find(e => e.id === id)).filter(Boolean) };
   if (!sv.wk || wk.grid.length !== NCARS) newWeekend(true);
+  wk.sid = sv.sid; if (season) season.sid = sv.sid;
   beginPlay(); show('menu', false); showBrief();
 }
-function progressLabel() {
-  const sv = loadProgress(); if (!sv) return null;
+function progressLabel(sv) {
   const t = TRACKS[sv.track]?.name || '', team = TEAMS[sv.opts?.team]?.name || '';
+  const drv = DRIVERS[TEAMS[sv.opts?.team]?.id]?.[sv.opts?.driver | 0];
   const where = sv.wk ? SESS[sv.wk.list[sv.wk.i]]?.name : 'PRACTICE 1';
-  return (sv.season ? `Championship · Round ${sv.season.round + 1}/${TRACKS.length}` : 'Grand Prix weekend') + ` · ${where} · ${t} · ${team}`;
+  return (sv.season ? `Championship · Round ${sv.season.round + 1}/${TRACKS.length}` : 'Grand Prix weekend') + ` · ${where} · ${t} · ${drv ? drv.last + ', ' : ''}${team}`;
 }
 function showContinue() {
-  const b = $('contBtn'), l = progressLabel();
-  b.classList.toggle('hidden', !l); if (l) b.querySelector('small').textContent = l;
+  const box = $('contList'), saves = loadSaves().slice(0, 3);
+  box.innerHTML = '';
+  for (const sv of saves) {
+    const b = document.createElement('button'); b.className = 'tile cont';
+    b.innerHTML = '<b>CONTINUE ›</b><small></small>'; b.querySelector('small').textContent = progressLabel(sv);
+    b.onclick = () => resumeProgress(sv.sid); box.appendChild(b);
+  }
 }
-$('contBtn').onclick = resumeProgress;
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
@@ -2375,7 +2433,7 @@ function step(dt) {
         if (p.tlCool <= 0) {
           p.tl++;
           if (p.tl < 3) showMsg(`TRACK LIMITS · WARNING ${p.tl}`, 1.6, true, `Track limits, that's warning number ${p.tl}.`);
-          else if (p.tl === 3) showMsg('BLACK & WHITE FLAG · TRACK LIMITS', 2, true, 'Black and white flag for track limits. One more and it is a penalty.');
+          else if (p.tl === 3) fia('RACE CONTROL', `BLACK AND WHITE FLAG FOR ${fiaWho(p)} · TRACK LIMITS`), showMsg('BLACK & WHITE FLAG · TRACK LIMITS', 2, true, 'Black and white flag for track limits. One more and it is a penalty.');
           if (p.tl === 2) say('tl2', [['ENG', "Careful with track limits, that's two warnings."]], { prio: 2, cool: 999 });
           if (p.tl === 3) say('tl3', [['ENG', 'Black and white flag. One more and we get a penalty.']], { prio: 2, cool: 999 });
           else penalise(5, 'TRACK LIMITS');
@@ -2391,7 +2449,7 @@ function step(dt) {
     let crossed = false;
     for (const c of cars) { if (c.qOut && !c.isPlayer) continue; if (!c.isSC && !c.gone) sectorCheck(c); const x = lapCheck(c); if (c.isPlayer) crossed = x; }
     if (state === 'race' && T) {
-      if (!p.onTrack && p.valid && p.lapCount >= 0) { p.valid = false; showMsg('LAP INVALID · TRACK LIMITS', 1.8, true, 'That lap is deleted, track limits. Finish it and go again.'); }
+      if (!p.onTrack && p.valid && p.lapCount >= 0) { p.valid = false; fia('RACE CONTROL', `${fiaWho(p)} · LAP TIME DELETED · TRACK LIMITS`); showMsg('LAP INVALID · TRACK LIMITS', 1.8, true, 'That lap is deleted, track limits. Finish it and go again.'); }
       if (crossed && p.lapCount >= 1) {
         showMsg(p.last ? fmt(p.last) + (p.last === p.best ? ' · BEST' : '') : 'LAP DELETED', 2, !p.last);
         const pos = order().indexOf(p) + 1;

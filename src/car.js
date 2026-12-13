@@ -12,8 +12,8 @@ import { makeCockpitDriver } from './suits.js?v=2';
 // 2026 grid. Colours approximate each team's livery; names are plain text only (no logos).
 export const TEAMS = [
   { id: 'ferrari', seat: [-0.12, 0.87], model: 'assets/cars/ferrari.glb', name: 'Ferrari', primary: '#e10600', secondary: '#141414', accent: '#ffffff', num: 16 },
-  { id: 'mclaren', seat: [-0.24, 0.85], model: 'assets/cars/mclaren.glb', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 4 },
-  { id: 'redbull', seat: [0.0, 0.86], model: 'assets/cars/redbull.glb', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 1 },
+  { id: 'mclaren', seat: [-0.24, 0.85], model: 'assets/cars/mclaren.glb', name: 'McLaren', primary: '#ff8000', secondary: '#141414', accent: '#ff8000', num: 1 },
+  { id: 'redbull', seat: [0.0, 0.86], model: 'assets/cars/redbull.glb', name: 'Red Bull', primary: '#16254f', secondary: '#cc1e2b', accent: '#ffc906', num: 3 },
   { id: 'mercedes', seat: [-0.18, 0.9], model: 'assets/cars/mercedes.glb', name: 'Mercedes', primary: '#c4c9cc', secondary: '#0e0e0e', accent: '#00d7b6', num: 63 },
   { id: 'aston', seat: [-0.06, 0.86], model: 'assets/cars/aston.glb', name: 'Aston Martin', primary: '#00665e', secondary: '#003f3a', accent: '#cedc00', num: 14 },
   { id: 'alpine', seat: [-0.1, 0.86], model: 'assets/cars/alpine.glb', name: 'Alpine', primary: '#0b74d6', secondary: '#101820', accent: '#ff87bc', num: 10 },
@@ -136,7 +136,7 @@ export async function loadTeamModels(onLoaded = () => {}, first = null, extra = 
   const worker = async () => {
     for (let t; (t = todo.shift());) {
       globalThis.boot?.(`loading car model ${t.id}`);
-      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); if (lite) slim(t.glb, t === first ? tex[0] : tex[1]); } catch (e) { console.warn('Could not load', t.model, e); }
+      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); splitWheels(t.glb, t); findNumberArt(t); if (lite) slim(t.glb, t === first ? tex[0] : tex[1]); } catch (e) { console.warn('Could not load', t.model, e); }
       onLoaded(t, ++done, total);
     }
   };
@@ -166,6 +166,128 @@ function slim(obj, max) {
   });
 }
 const OWN_WHEEL = /(^|_)sw_|steeringwheel|steering_wheel/i;   // the models' own steering wheel parts
+// The downloaded models have all four wheels merged into shared meshes (some are one mesh for the whole car), so
+// nothing could turn. This finds the four tyres from where the model touches the ground, moves the triangles inside
+// each tyre into its own part, and hangs each part on a pivot like the built-in car's: the pivot steers (fronts) and
+// the part inside it spins. The split parts share the model's vertex data; only new index lists are made.
+function splitWheels(car, cfg) {
+  car.updateMatrixWorld(true);
+  const meshes = []; car.traverse(n => { if (n.isMesh && n.visible && n.geometry.attributes.position) meshes.push(n); });
+  const v = new THREE.Vector3(), lows = [];
+  for (const m of meshes) {
+    const P = m.geometry.attributes.position;
+    for (let i = 0; i < P.count; i += 1) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); if (v.y < 0.015) lows.push(v.x, v.z); }
+  }
+  if (lows.length < 16) return;
+  let zMin = Infinity, zMax = -Infinity;
+  for (let i = 1; i < lows.length; i += 2) { zMin = Math.min(zMin, lows[i]); zMax = Math.max(zMax, lows[i]); }
+  const zMid = (zMin + zMax) / 2, W = [];
+  for (const front of [true, false]) for (const sx of [1, -1]) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < lows.length; i += 2) {
+      const x = lows[i], z = lows[i + 1];
+      if (Math.sign(x) !== sx || (z > zMid) !== front) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    if (!(x1 > x0)) return;                                   // no tyre found in this corner: leave the model whole
+    W.push({ front, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hw: Math.max(0.12, (x1 - x0) / 2) + 0.05, r: 0 });
+  }
+  // radius: the top of the outer half of each tyre (only tyre out there), halved
+  for (const m of meshes) {
+    const P = m.geometry.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld);
+      for (const w of W) if (Math.abs(v.z - w.cz) < 0.12 && Math.sign(v.x) === Math.sign(w.cx) && Math.abs(v.x) > Math.abs(w.cx) && Math.abs(v.x) < Math.abs(w.cx) + w.hw && v.y < 1) w.r = Math.max(w.r, v.y / 2);
+    }
+  }
+  if (W.some(w => w.r < 0.2 || w.r > 0.5)) return;
+  const parts = W.map(w => {
+    const pivot = new THREE.Group(); pivot.position.set(w.cx, w.r, w.cz);
+    const spin = new THREE.Group(); pivot.add(spin); car.add(pivot);
+    pivot.userData.wheel = { front: w.front }; return { spin };
+  });
+  const inv = new THREE.Matrix4();
+  car.updateMatrixWorld(true);
+  const share = (g, list, n) => {                              // same vertex data, its own triangles
+    const ng = new THREE.BufferGeometry();
+    for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
+    ng.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(list), 1));
+    return ng;
+  };
+  for (const m of meshes) {
+    const g = m.geometry, P = g.attributes.position, n = P.count, which = new Int8Array(n);
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); which[i] = -1;
+      for (let k = 0; k < 4; k++) {
+        const w = W[k], dy = v.y - w.r, dz = v.z - w.cz;
+        if (Math.abs(v.x - w.cx) <= w.hw && dy * dy + dz * dz <= w.r * w.r * 1.1) { which[i] = k; break; }
+      }
+    }
+    const idx = g.index ? g.index.array : null, tris = idx ? idx.length : n, keep = [], wheel = [[], [], [], []];
+    for (let t = 0; t < tris; t += 3) {
+      const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2, k = which[a];
+      (k >= 0 && which[b] === k && which[c] === k ? wheel[k] : keep).push(a, b, c);
+    }
+    if (keep.length === tris) continue;
+    m.geometry = share(g, keep, n);
+    wheel.forEach((list, k) => {
+      if (!list.length) return;
+      const wm = new THREE.Mesh(share(g, list, n), m.material); wm.castShadow = true;
+      // place it where it was, as seen from the spinning part (whose origin is the wheel centre)
+      wm.matrixAutoUpdate = false; wm.matrix.copy(inv.copy(parts[k].spin.matrixWorld).invert().multiply(m.matrixWorld));
+      parts[k].spin.add(wm);
+    });
+  }
+}
+// Race numbers. Five of the models carry their number and driver name on a separate texture, made for one driver
+// (of: that driver's code). For the teammate it is redrawn: each box (pixels in the original texture) is cleared and
+// the teammate's number or name written in the colour that was there. The other models have the number painted into
+// the livery itself, which cannot be changed. bg: fill colour for textures without transparency.
+const NUM_ART = {
+  audi: { of: 'HUL', W: 512, H: 512, parts: [['num', 92, 220, 424, 444], ['num', 84, 32, 108, 48], ['first', 124, 32, 180, 48], ['last', 344, 32, 496, 48], ['last', 48, 140, 380, 176]] },
+  cadillac: { of: 'PER', W: 512, H: 512, bg: '#000', parts: [['init', 100, 24, 416, 80], ['num', 128, 144, 364, 372]] },
+  ferrari: { of: 'HAM', W: 1024, H: 1024, parts: [['num', 124, 500, 852, 876], ['num', 768, 60, 940, 148], ['full', 52, 180, 460, 280], ['full', 572, 180, 980, 280]] },
+  mclaren: { of: 'PIA', W: 1024, H: 512, parts: [['numlast', 24, 32, 384, 76], ['last', 648, 32, 924, 76], ['num', 68, 216, 420, 448], ['num', 608, 216, 960, 448]] },
+  mercedes: { of: 'RUS', W: 1024, H: 512, parts: [['first', 96, 20, 424, 112], ['num', 60, 200, 456, 472], ['num', 572, 200, 968, 472]] },
+};
+function findNumberArt(t) {
+  if (!NUM_ART[t.id]) return;
+  t.glb.traverse(n => { if (n.isMesh && /number/i.test(n.material?.name || '') && n.material.map) t.numMat = n.material; });
+}
+const numMats = new Map();
+function numberMaterial(team, d) {
+  const key = team.id + d.code;
+  if (numMats.has(key)) return numMats.get(key);
+  const art = NUM_ART[team.id], src = team.numMat.map, im = src.image, W = im.width, H = im.height;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const kx = W / art.W, ky = H / art.H;
+  for (const [kind, ax0, ay0, ax1, ay1] of art.parts) {
+    const x0 = Math.floor(ax0 * kx), y0 = Math.floor(ay0 * ky), w = Math.max(1, Math.ceil((ax1 - ax0) * kx)), h = Math.max(1, Math.ceil((ay1 - ay0) * ky));
+    // the colour of what was written there: the commonest inked pixel
+    const px = g.getImageData(x0, y0, w, h).data, count = new Map(); let ink = '#ffffff', best = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] < 128 || (art.bg && px[i] + px[i + 1] + px[i + 2] < 120)) continue;
+      const k = (px[i] >> 4) << 8 | (px[i + 1] >> 4) << 4 | px[i + 2] >> 4, n = (count.get(k) || 0) + 1; count.set(k, n);
+      if (n > best) { best = n; ink = `rgb(${px[i]},${px[i + 1]},${px[i + 2]})`; }
+    }
+    if (art.bg) { g.fillStyle = art.bg; g.fillRect(x0, y0, w, h); } else g.clearRect(x0, y0, w, h);
+    const lines = kind === 'num' ? [String(d.num)] : kind === 'first' ? [d.first.toUpperCase()] : kind === 'last' ? [d.last.toUpperCase()]
+      : kind === 'init' ? [`${d.first[0]}.${d.last}`.toUpperCase()] : kind === 'numlast' ? [`${d.num} ${d.last.toUpperCase()}`] : [d.first.toUpperCase(), d.last.toUpperCase()];
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const lh = h / lines.length;
+    lines.forEach((t, i) => {
+      let size = lh * (kind === 'num' ? 0.95 : 0.8);
+      const font = z => `italic ${kind === 'num' ? 900 : 700} ${z}px "Arial Black", Arial, sans-serif`;
+      g.font = font(size); const tw = g.measureText(t).width; if (tw > w * 0.96) { size *= w * 0.96 / tw; g.font = font(size); }
+      g.fillText(t, x0 + w / 2, y0 + lh * (i + 0.5));
+    });
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = src.flipY; tex.colorSpace = src.colorSpace; tex.wrapS = src.wrapS; tex.wrapT = src.wrapT; tex.anisotropy = src.anisotropy;
+  const m = team.numMat.clone(); m.map = tex; numMats.set(key, m);
+  return m;
+}
 // Re-orients a loaded model so +Z is the nose, the wheels sit on y = 0 and it is CAR_LEN (or cfg.len) long.
 function normalise(obj, cfg) {
   const pivot = new THREE.Group(); pivot.add(obj);
@@ -285,7 +407,7 @@ function seatDriver(body, team, driver, head) {
 // Steering wheel (assets/cars/wheel.glb), one model shared by every car: one download, one set of textures.
 // Each car with a driver gets a mount in front of the helmet, on the body rather than the driver (the cockpit
 // camera hides its own driver), and the wheel goes in when the model arrives. It is ~90k triangles, so it is
-// only drawn within 12 m of the camera.
+// only drawn within 4.5 m of the camera (cockpit and T-cam views): a grid of them would swamp a phone.
 const SW_WIDTH = 0.28;                        // a real wheel is about 28 cm across
 let swModel = null, swMounts = [], swDone = false;
 export async function loadSteeringWheel(lite = false, tex = 512) {
@@ -297,7 +419,7 @@ export async function loadSteeringWheel(lite = false, tex = 512) {
     const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
     obj.scale.multiplyScalar(SW_WIDTH / size.x);
     obj.position.sub(box.setFromObject(obj).getCenter(new THREE.Vector3()));
-    const lod = new THREE.LOD(); lod.addLevel(obj, 0); lod.addLevel(new THREE.Object3D(), 12);
+    const lod = new THREE.LOD(); lod.addLevel(obj, 0); lod.addLevel(new THREE.Object3D(), 4.5);
     swModel = lod;
     for (const m of swMounts) m.add(swModel.clone());
   } catch (e) { console.warn('Could not load the steering wheel', e); }
@@ -309,24 +431,37 @@ function mountWheel(body, head, at = null) {           // at: [y, z] of the mode
   if (swModel) spin.add(swModel.clone()); else if (!swDone) swMounts.push(spin);
   return spin;
 }
+const builtNums = new Map();
+function builtInNum(team, n) {
+  const k = team.id + n;
+  if (!builtNums.has(k)) builtNums.set(k, label(String(n), lum(team.primary) > 0.35 ? '#111111' : '#ffffff', 128, 128));
+  return builtNums.get(k);
+}
 export function buildCar(team, driver = null) {
   if (team.glb) {
     const group = new THREE.Group(), body = new THREE.Group();
-    body.add(team.glb.clone(true)); group.add(body);
+    const model = team.glb.clone(true); body.add(model); group.add(body);
+    if (driver && team.numMat && driver.code !== NUM_ART[team.id].of && driver.num != null) {
+      const m = numberMaterial(team, driver);
+      model.traverse(n => { if (n.isMesh && n.material === team.numMat) n.material = m; });
+    }
+    const wheels = [];
+    model.traverse(n => { const w = n.userData.wheel; if (w) wheels.push({ pivot: n, mesh: n.children[0], front: w.front }); });
     const drv = seatDriver(body, team, driver, team.seat || BUILT_IN_HEAD);
-    return { group, body, wheels: [], driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
+    return { group, body, wheels, driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
   }
   const a = teamAssets(team), group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   const shell = new THREE.Mesh(a.body, paint); shell.castShadow = true; body.add(shell);
+  const numMat = driver?.num != null && driver.num !== team.num ? builtInNum(team, driver.num) : a.num;
   const drv = seatDriver(body, team, driver, BUILT_IN_HEAD);
 
-  const num = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), a.num);
+  const num = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), numMat);
   num.rotation.set(-Math.PI / 2 + 0.2, 0, Math.PI); num.position.set(0, 0.552, 1.45); body.add(num);
   for (const sd of [1, -1]) {
     const n = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.125), a.name);
     n.rotation.y = sd * Math.PI / 2; n.position.set(sd * 0.53, 0.86, -2.53); body.add(n);
-    const n2 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), a.num);
+    const n2 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), numMat);
     n2.rotation.y = sd * Math.PI / 2; n2.position.set(sd * 0.01, 0.74, -1.75); body.add(n2);
   }
 

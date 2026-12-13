@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=27">
+<link rel="stylesheet" href="./src/style.css?v=29">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -43,7 +43,7 @@
   <section id="scrMain" class="mscr">
     <div class="brand"><span>GRAND PRIX</span> RACING</div>
     <div class="tiles">
-      <button class="tile cont hidden" id="contBtn"><b>CONTINUE ›</b><small></small></button>
+      <div id="contList"></div>
       <button class="tile" data-mode="1"><b>QUICK RACE</b><small>Straight to the grid · one race</small></button>
       <button class="tile" data-mode="0"><b>GRAND PRIX WEEKEND</b><small>Practice 1 · 2 · 3 · Qualifying · Sprint · Race</small></button>
       <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>Every circuit · points carry over</small></button>
@@ -156,6 +156,8 @@
   <div id="camStrip" class="hidden"></div>
   <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="msg"></div>
+  <!-- FIA race control: penalties and deleted laps -->
+  <div id="fia"><div class="fiaTop"><b>FIA</b><span id="fiaHead"></span></div><div id="fiaText"></div></div>
   <!-- touch controls -->
   <div id="touch" class="hidden">
     <div class="tbar"><button data-act="pause">II</button><button data-act="cam">CAM</button><button data-act="pit">PIT</button></div>
@@ -226,7 +228,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=56"></script>
+<script type="module" src="./src/main.js?v=61"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
