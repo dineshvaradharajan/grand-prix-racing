@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=31">
+<link rel="stylesheet" href="./src/style.css?v=33">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -47,6 +47,7 @@
       <button class="tile" data-mode="1"><b>QUICK RACE</b><small>Straight to the grid · one race</small></button>
       <button class="tile" data-mode="0"><b>GRAND PRIX WEEKEND</b><small>Practice 1 · 2 · 3 · Qualifying · Sprint · Race</small></button>
       <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>Every circuit · points carry over</small></button>
+      <button class="tile" data-mode="3"><b>CAREER</b><small>Beat your teammate · earn offers from bigger teams</small></button>
       <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
   </section>
@@ -87,6 +88,7 @@
     <div class="setBox"><h4>DEFAULT CAMERA</h4><div id="camChoices" class="seg"></div><p>Press C to change camera while driving, B looks behind.</p></div>
     <div class="setBox"><h4>TEAM RADIO</h4><div id="radioChoices" class="seg"></div><p>Messages from your race engineer. Voice uses your browser's speech.</p></div>
     <div class="setBox"><h4>SPEED UNITS</h4><div id="unitChoices" class="seg"></div><p></p></div>
+    <div class="setBox"><h4>VIBRATION</h4><div id="buzzChoices" class="seg"></div><p>Buzz on kerbs, hits and lights out. Android phones only: iPhone browsers do not allow vibration.</p></div>
     <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
     <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
       <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
@@ -139,6 +141,7 @@
           <div><small>LAP</small><span id="tNow">0:00.000</span></div>
           <div><small>LAST</small><span id="tLast">–</span></div>
           <div><small>BEST</small><span id="tBest">–</span></div>
+          <div id="deltaRow"><small>DELTA</small><span id="delta" class="off"></span></div>
         </div>
       </div>
     </div>
@@ -154,6 +157,7 @@
   </div>
   <button id="limBtn" class="hidden"><i></i>PIT<br>LIMITER</button>
   <div id="camStrip" class="hidden"></div>
+  <div id="nearL" class="near"></div><div id="nearR" class="near"></div>
   <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="msg"></div>
   <!-- FIA race control: penalties and deleted laps -->
@@ -215,6 +219,7 @@
     <p id="brFormat" class="brFormat"></p>
     <div id="brInfo" class="brInfo"></div>
     <div id="brTyres" class="brTyres hidden"></div>
+    <div id="brSetup" class="hidden"></div>
     <div class="brBtns"><button id="brBack" class="ghost">MENU</button><button id="brNext" class="go">CHOOSE TYRES ›</button></div>
   </div>
 </div>
@@ -224,11 +229,15 @@
   <div class="panel">
     <table id="resTable"></table>
     <button id="againBtn" class="go">RACE AGAIN</button>
+    <div id="offers"></div>
+    <button id="replayBtn" class="ghost">▶ WATCH REPLAY</button>
     <button id="menuBtn" class="ghost">MENU</button>
   </div>
 </div>
+<!-- replay of the last 40 s of a session from trackside TV cameras -->
+<div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=64"></script>
+<script type="module" src="./src/main.js?v=66"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

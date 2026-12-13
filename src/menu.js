@@ -1,7 +1,7 @@
 // Menu flow: a main menu, then one screen per setup step (team → circuit → race → assists), plus a separate options screen.
 const $ = id => document.getElementById(id);
 
-const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP'];
+const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP', 'CAREER'];
 const STEPS = [
   { id: 'scrTeam', crumb: 'TEAM', title: 'TEAM & DRIVER' },
   { id: 'scrTrack', crumb: 'CIRCUIT', title: 'SELECT CIRCUIT' },
@@ -92,7 +92,7 @@ export function initMenu(api) {
       const b = document.createElement('button'), info = TRACK_INFO[i];
       b.className = 'card' + (i === opts.track ? ' on' : '');
       b.innerHTML = `<canvas></canvas><b>${t.name}</b><div class="meta"><span>${(info.len / 1000).toFixed(2)} km</span><span></span></div><p>${TRACK_NOTES[i] || ''}</p>`;
-      b.querySelector('.meta span:last-child').textContent = opts.mode === 2 ? `Round ${((i - opts.track + TRACKS.length) % TRACKS.length) + 1}` : `${lapsFor(LAPS.indexOf(opts.laps), i)}`;
+      b.querySelector('.meta span:last-child').textContent = opts.mode >= 2 ? `Round ${((i - opts.track + TRACKS.length) % TRACKS.length) + 1}` : `${lapsFor(LAPS.indexOf(opts.laps), i)}`;
       drawTrack(b.querySelector('canvas'), info, i === opts.track);
       b.onclick = () => { if (opts.track !== i) { opts.track = i; api.setTrack(i); api.buildGrid(); api.saveOpts(); } render(); };
       b.ondblclick = () => go(1);
@@ -135,6 +135,7 @@ export function initMenu(api) {
     seg('camChoices', CAMS.map(c => c[0] + c.slice(1).toLowerCase()), () => opts.cam, set(i => { opts.cam = i; }));
     seg('radioChoices', ['Off', 'Text', 'Voice'], () => opts.radio, set(i => { opts.radio = i; }));
     seg('unitChoices', ['km/h', 'mph'], () => opts.units, set(i => { opts.units = i; }));
+    seg('buzzChoices', ['Off', 'On'], () => opts.buzz === false ? 0 : 1, set(i => { opts.buzz = i === 1; }));
     seg('touchChoices', ['Auto', 'On', 'Off'], () => opts.touch, set(i => { opts.touch = i; }));
   }
 
@@ -163,7 +164,7 @@ export function initMenu(api) {
     $('mStep').textContent = STEPS[step].title;
     $('crumbs').innerHTML = STEPS.map((s, i) => `<li data-i="${i}" class="${i === step ? 'on' : i < step ? 'done' : ''}">${i + 1} ${s.crumb}</li>`).join('');
     $('crumbs').querySelectorAll('li').forEach(li => { li.onclick = () => { const i = +li.dataset.i; if (i <= step) { step = i; render(); } }; });
-    $('nextBtn').textContent = step === STEPS.length - 1 ? (opts.mode === 0 ? 'START WEEKEND' : opts.mode === 2 ? 'START SEASON' : 'START RACE') : 'NEXT ›';
+    $('nextBtn').textContent = step === STEPS.length - 1 ? (opts.mode === 0 ? 'START WEEKEND' : opts.mode === 2 ? 'START SEASON' : opts.mode === 3 ? 'START CAREER' : 'START RACE') : 'NEXT ›';
     [renderTeam, renderTrack, renderRace, renderAssist][step]();
     renderSummary();
   }
