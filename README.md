@@ -1,6 +1,6 @@
 # Grand Prix Racing
 
-3D grand prix racing game: 22 cars (two per 2026 team), four circuits, start lights, AI rivals, lap timing.
+3D grand prix racing game: 22 cars (two per 2026 team), ten circuits (Silverlake, Monte Verde, Harbour, Desert Ridge, Lakeside Park, Alpine Ring, Neon Bay, Red Canyon, Coastal Run, Kingswood), start lights, AI rivals, lap timing.
 
 ## Run
     cd ~/grand-prix-racing
@@ -8,7 +8,7 @@
 then open http://127.0.0.1:8123
 
 ## Menus
-Main menu → pick a mode (Quick race, Grand Prix weekend, Championship) → one screen per step: Team → Circuit → Race settings → Assists.
+Main menu → pick a mode (Quick race, Grand Prix weekend, Championship, Career) → one screen per step: Team → Circuit → Race settings → Assists.
 Enter / Next moves on, Esc / Back goes back; ← → change team. Options (graphics, sound, default camera, speed units, touch controls) are a separate screen from the main menu.
 Choices are remembered between visits.
 
@@ -19,7 +19,7 @@ W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q 
 ## Weekend format
 Grand Prix weekend = Practice 1, 2 and 3 (3:00 each) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
 Leaving the track in practice/qualifying deletes that lap. "Quick race" skips straight to the race.
-"Championship" runs a full weekend at every circuit in turn and carries the points between rounds.
+"Championship" runs a full weekend at all ten circuits in turn (ten rounds) and carries the points between rounds.
 Weekends and championships are saved at the start and end of every session (up to five saves). CONTINUE in the main menu picks one up again.
 
 ## Race features

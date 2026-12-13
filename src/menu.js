@@ -13,6 +13,12 @@ const TRACK_NOTES = [
   'Tight, twisting hill circuit. Brakes and patience.',
   'Sunset street circuit around the docks.',
   'Wide desert track with big braking zones.',
+  'Quick lakeside lap through the woods, with a tight hairpin by the water.',
+  'Mountain circuit: long fast curves and cold air. High wing helps.',
+  'City streets at dusk under neon lights. Tight and unforgiving.',
+  'The longest lap: huge straights through red rock. Low wing country.',
+  'Seaside track with the longest straight of the season.',
+  'Old-school autumn forest track. Flowing and narrow-feeling.',
 ];
 const DIFF_NOTES = ['Rivals give you room to learn.', 'A fair fight for most drivers.', 'Rivals push to the limit every lap.'];
 const WX_NOTES = ['Dry all race.', 'Rain may arrive and clear during the race.', 'Wet from the start: wet tyres advised.'];
