@@ -28,39 +28,37 @@ const TRACK_SCALE = 1.35;
 const DIFFS = [{ n: 'Easy', k: 0.9 }, { n: 'Medium', k: 0.955 }, { n: 'Hard', k: 1.0 }];
 // Phones and tablets start on Low graphics: High (2x resolution, 4096 shadows, MSAA) runs them out of memory.
 const PHONE = matchMedia('(pointer: coarse)').matches;
-// Phones load every car model with slimmed textures. If two visits in a row died while car models were loading,
-// fall back to just the player's own model for three days, then try all of them again (?allcars / ?onecar force
-// either way). One unfinished load is not enough: leaving or reloading the page mid-load looks the same as a crash.
+// Phones load every car model with slimmed textures. The fallbacks below all switch themselves off again: each
+// counts from its first failure and is forgotten three days later, whatever happens in between.
 const Q = new URLSearchParams(location.search);
 const ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
-ls('gp-onecar', null);                                       // the old, permanent version of this switch
-const lowMem = (() => {
-  let [n, at] = (ls('gp-loadfail') || '0:0').split(':').map(Number);
-  if (Date.now() - at > 3 * 864e5) n = 0;                     // old failures expire
-  if (PHONE && /car model/.test(window.prevBoot || '')) { n++; at = Date.now(); }
+ls('gp-onecar', null);                                       // the old, permanent version of the one-car switch
+// One fresh start: older builds mistook a tab that iOS had thrown away in the background for a crash, and could
+// leave phones stuck on the built-in cars.
+if (ls('gp-fb') !== '2') { for (const k of ['gp-loadfail', 'gp-crash', 'gp-gpulost']) ls(k, null); ls('gp-fb', '2'); }
+const counter = (key, failed) => {                           // "n:firstFailureTime" in localStorage
+  let [n, at] = (ls(key) || '0:0').split(':').map(Number);
+  if (!(Date.now() - at < 3 * 864e5)) n = 0;
+  if (failed) { if (!n) at = Date.now(); n++; }
   if (Q.has('allcars')) n = 0;
-  ls('gp-loadfail', n ? `${n}:${at}` : null);
-  return n >= 2;
-})();
-// If the device took the graphics memory away last time (black screen), use smaller car textures from then on.
-const GPU_LOST = +(ls('gp-gpulost') || 0);
-// If the last visit was killed (iOS closes a tab that uses too much memory: "Can't open this page"), step down:
-// 1 crash → smaller textures and half the crowd, 2 → smaller still and no crowd, 3+ → own car model only.
-// Crashes are forgotten after three days. iPhones (small screens, less memory) start one step down.
-const CRASHES = (() => {
-  const pb = window.prevBoot || '';
-  let [n, at] = (ls('gp-crash') || '0:0').split(':').map(Number);
-  if (Date.now() - at > 3 * 864e5) n = 0;
-  if (PHONE && pb && !/closed$/.test(pb) && !/car model/.test(pb)) { n++; at = Date.now(); }   // (load crashes: gp-loadfail)
-  if (Q.has('allcars')) n = 0;
-  ls('gp-crash', n ? `${n}:${at}` : null);
+  ls(key, n ? `${n}:${at}` : null);
   return n;
-})();
+};
+const PB = window.prevBoot || '';
+// The last visit died while car models were loading (not after the last one had arrived). Twice → for three days
+// only the player's own car gets its detailed model (?allcars / ?onecar force either way).
+const lowMem = counter('gp-loadfail', PHONE && /car model/.test(PB) && !/\((\d+)\/\1\)$/.test(PB)) >= 2;
+// The device took the graphics memory away while the game was on screen (black 3D view): lighter car textures.
+const GPU_LOST = counter('gp-gpulost', false);
+// The last visit was killed (iOS closes a tab that uses too much memory: "Can't open this page"): step down.
+// 1 crash → smaller textures and half the crowd, 2 → smaller still and no crowd, 3+ → smallest. Every car keeps
+// its model. iPhones (small screens, less memory) start one step down.
+const CRASHES = counter('gp-crash', PHONE && PB && !/closed$/.test(PB) && !/car model/.test(PB));   // (load crashes: gp-loadfail)
 const SMALL_PHONE = PHONE && Math.min(screen.width, screen.height) < 600;
 const LIGHT = Math.min(3, CRASHES + (SMALL_PHONE ? 1 : 0) + (GPU_LOST ? 1 : 0));
-const CAR_TEX = LIGHT >= 2 ? [256, 128] : LIGHT === 1 ? [384, 192] : [512, 256];
+const CAR_TEX = [[512, 256], [384, 192], [256, 128], [192, 96]][LIGHT];
 const CROWD = PHONE ? [1, 0.5, 0.2, 0][LIGHT] : 1;
-const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem || CRASHES >= 3);
+const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
   gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
@@ -109,7 +107,8 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: !PHONE 
 // The device can take the graphics memory back (iPad/iPhone under pressure): the 3D view goes black while the
 // game runs on. Say so, remember it (lighter car textures next time) and reload on a tap.
 $('game').addEventListener('webglcontextlost', e => {
-  e.preventDefault(); boot('graphics memory lost'); ls('gp-gpulost', String(GPU_LOST + 1));
+  e.preventDefault();
+  if (!document.hidden) { boot('graphics memory lost'); counter('gp-gpulost', true); }   // iOS frees background tabs' graphics: not a shortage
   const d = document.createElement('div'); d.id = 'gpuLost';
   d.innerHTML = '<b>GRAPHICS RESET</b><p>This device ran short of graphics memory. Tap to reload: the game will use lighter textures.</p>';
   d.onclick = () => location.reload(); document.body.appendChild(d);
@@ -1829,9 +1828,9 @@ function toMenu() {
   state = 'menu'; paused = false; wk = null; season = null; sess = 'race'; setWeather(); buildGrid();
   show('podiumUI', false); radio.clear(); fireworksT = 0;
   show('menu', true); show('hud', false); show('results', false); show('pause', false); menu.open();
-  setLights(0);
+  setLights(0); if (ONE_MODEL && TEAMS[opts.team].glb) lowMemNote();
 }
-function startWeekend() { boot('race weekend starting'); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true, CAR_TEX); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
+function startWeekend() { boot('race weekend starting'); if (ONE_MODEL) show('modelsNote', false); if (ONE_MODEL) loadTeamModels(onModel, TEAMS[opts.team], [], true, true, CAR_TEX); initAudio(); saveOpts(); newWeekend(opts.mode !== 1); startSession(); }
 // Championship: a full weekend at every circuit in turn, points carried between rounds.
 function startSeason() {
   season = opts.mode === 2 ? { round: 0, start: opts.track, pts: {} } : null;
@@ -2426,6 +2425,15 @@ function onModel(team, done, total) {
     scene.add(c.mesh); place(c, 0);
   }
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
+  if (done >= total && ONE_MODEL) lowMemNote();
+}
+// Low-memory mode is never silent: the menu says so and one tap tries every model again.
+function lowMemNote() {
+  const n = $('modelsNote');
+  n.innerHTML = 'Low-memory mode: only your car is detailed. <u>Load every car</u>';
+  n.style.pointerEvents = 'auto'; n.style.cursor = 'pointer';
+  n.onclick = () => { ls('gp-loadfail', null); location.replace(location.pathname + '?allcars'); };
+  n.classList.toggle('hidden', state !== 'menu');
 }
 // On phones only the player's own team gets its detailed model; the rest keep the built-in design.
 boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE, CAR_TEX);

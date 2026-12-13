@@ -8,9 +8,11 @@
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v21';
+  const BUILD = 'v22';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
-  window.boot = s => { try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
+  // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
+  // the time, and car models finishing in the background used to make that look like a crash.
+  window.boot = s => { if (document.hidden && s !== 'closed') return; try { localStorage.setItem('gp-boot', BUILD + ' · ' + s); } catch (e) { /* private mode */ } };
   boot('page opened');
   // a normal close or a switch away is recorded, so a log that stops anywhere else means the page was killed
   addEventListener('pagehide', () => boot('closed'));
@@ -223,7 +225,7 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=52"></script>
+<script type="module" src="./src/main.js?v=53"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
