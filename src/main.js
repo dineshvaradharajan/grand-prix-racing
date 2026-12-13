@@ -680,7 +680,7 @@ function lapCheck(c) {
   return true;
 }
 function place(c, dt) {
-  c.mesh.position.set(c.x, 0.03, c.z); c.mesh.rotation.y = c.th; c.body.rotation.z = c.roll;
+  c.mesh.position.set(c.x, 0.03 + (c.crash?.y || 0), c.z); c.mesh.rotation.y = c.th; c.body.rotation.z = c.roll;
   const spin = c.v * dt / WHEEL_RADIUS;
   for (const w of c.wheels) { w.mesh.rotation.x += spin; if (w.front) w.pivot.rotation.y = c.steerVis; }
   if (c.sw) c.sw.rotation.z = -c.steerVis * 2.4;                     // the steering wheel turns with the front wheels
@@ -1463,6 +1463,87 @@ function updateAids(c) {
 }
 
 // The player hits the barrier hard: debris, the car stops, and the race (or the session) is over.
+// ───────────────────────── crash physics ─────────────────────────
+// A car in a crash is a sliding, spinning body: it keeps its momentum, slides with friction that depends on the
+// surface, bounces off the barriers (losing most of the speed into them), and a big enough hit throws it into the
+// air and tears off its front wing and wheels, which fly, bounce and come to rest on their own.
+const parts = [];
+const partMats = { tyre: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 }) };
+const partGeo = { tyre: new THREE.CylinderGeometry(0.34, 0.34, 0.36, 14).rotateZ(Math.PI / 2), wing: new THREE.BoxGeometry(1.7, 0.07, 0.45), shard: new THREE.BoxGeometry(0.5, 0.05, 0.3) };
+function throwPart(c, kind, vx, vz, vy) {
+  const mat = kind === 'tyre' ? partMats.tyre : (partMats[c.team.id] ||= new THREE.MeshStandardMaterial({ color: c.team.chip, roughness: 0.5, metalness: 0.3 }));
+  const m = new THREE.Mesh(partGeo[kind], mat); m.castShadow = true;
+  m.position.set(c.x + (Math.random() - 0.5) * 1.5, 0.5, c.z + (Math.random() - 0.5) * 1.5); scene.add(m);
+  parts.push({ m, v: new THREE.Vector3(vx, vy, vz), w: new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18), t: 0, r: kind === 'tyre' ? 0.34 : 0.05 });
+}
+function updateParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const q = parts[i]; q.t += dt;
+    if (q.t > 45) { scene.remove(q.m); parts.splice(i, 1); continue; }
+    if (q.rest) continue;
+    q.v.y -= 9.81 * dt; q.m.position.addScaledVector(q.v, dt);
+    q.m.rotation.x += q.w.x * dt; q.m.rotation.y += q.w.y * dt; q.m.rotation.z += q.w.z * dt;
+    if (q.m.position.y < q.r) {                              // hits the ground: bounce, lose speed, spin less
+      q.m.position.y = q.r; if (q.v.y < 0) q.v.y *= -0.38;
+      q.v.x *= 0.72; q.v.z *= 0.72; q.w.multiplyScalar(0.7);
+      if (Math.abs(q.v.y) < 0.6 && Math.hypot(q.v.x, q.v.z) < 0.4) q.rest = true;
+    }
+  }
+}
+function clearParts() { for (const q of parts) scene.remove(q.m); parts.length = 0; }
+// nearest track point and the offset from the centre line, for any car moving freely
+function locate(c) {
+  let best = c.ti ?? idx(c.prog), bd = 1e18;
+  for (let k = -30; k <= 30; k++) { const j = (best + k + N) % N, dx = c.x - PX[j], dz = c.z - PZ[j], q = dx * dx + dz * dz; if (q < bd) { bd = q; best = j; } }
+  const loc = idx(best); c.ti = loc; c.d = (c.x - PX[loc]) * LX[loc] + (c.z - PZ[loc]) * LZ[loc];
+  const lap = Math.floor(c.prog / N), s = loc + clamp(((c.x - PX[loc]) * TX[loc] + (c.z - PZ[loc]) * TZ[loc]) / DS, -0.5, 0.5);
+  let np = lap * N + s; if (np - c.prog > N / 2) np -= N; else if (c.prog - np > N / 2) np += N; c.prog = np;
+  return loc;
+}
+// start a crash: speed and direction from the car, a spin from the hit
+function startCrash(c, hard) {
+  const v = c.isPlayer ? Math.hypot(c.vx, c.vz) : Math.abs(c.v);
+  const hx = c.isPlayer ? c.vx : Math.sin(c.th) * c.v, hz = c.isPlayer ? c.vz : Math.cos(c.th) * c.v;
+  c.crash = { vx: hx, vz: hz, w: (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 3) * Math.min(1, v / 40), t: 0, y: 0, vy: hard && v > 45 ? 3 + Math.random() * 3 : 0, flip: 0, wf: hard && v > 55 ? (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4) : 0 };
+  if (c.isPlayer) hitShake = 0.6;
+  crashSound(Math.min(1, v / 60));
+}
+function crashStep(c, dt) {
+  const k = c.crash; k.t += dt;
+  const loc = locate(c), off = Math.abs(c.d) > HW + KERB + 0.4, grav = off && inGravel(loc, c.d);
+  const sp = Math.hypot(k.vx, k.vz), dec = k.y > 0.05 ? 0.5 : grav ? 20 : off ? 9 : 13;   // sideways tyres scrub hard on asphalt
+  if (sp > 0) { const ns = Math.max(0, sp - dec * dt); k.vx *= ns / sp; k.vz *= ns / sp; }
+  c.x += k.vx * dt; c.z += k.vz * dt;
+  c.th += k.w * dt; k.w *= Math.exp(-(k.y > 0.05 ? 0.2 : grav ? 2.5 : 1.1) * dt);
+  // airborne: up, over and down again
+  if (k.vy || k.y > 0) { k.vy -= 9.81 * dt; k.y += k.vy * dt; k.flip += k.wf * dt; if (k.y <= 0) { k.y = 0; if (k.vy < -3) { k.vy *= -0.3; k.wf *= 0.5; crashSound(0.5); } else { k.vy = 0; k.wf = 0; k.flip = Math.round(k.flip / Math.PI) * Math.PI; } } }
+  // the barrier
+  const lim = HW + WALL - 1.1;
+  if (Math.abs(c.d) > lim) {
+    const sg = Math.sign(c.d), over = Math.abs(c.d) - lim, vn = (k.vx * LX[loc] + k.vz * LZ[loc]) * sg;
+    c.x -= LX[loc] * sg * over; c.z -= LZ[loc] * sg * over;
+    if (vn > 0) {
+      k.vx -= LX[loc] * sg * vn * 1.12; k.vz -= LZ[loc] * sg * vn * 1.12; k.vx *= 0.6; k.vz *= 0.6;   // the barrier soaks up most of it
+      k.w += (Math.random() - 0.5) * vn * 0.5;
+      if (vn > 3) { crashSound(Math.min(1, vn / 30)); sparksAt(c, vn); if (c.isPlayer) { hitShake = Math.max(hitShake, 0.35); buzz(200); } }
+      if (vn > 14 && !k.lostWheel) { k.lostWheel = true; detachWheel(c, k); }
+    }
+  }
+  c.v = Math.hypot(k.vx, k.vz);
+  if (c.isPlayer) { c.vx = k.vx; c.vz = k.vz; }
+  c.roll = k.flip;
+  if (c.v < 0.4 && Math.abs(k.w) < 0.25 && k.y <= 0) { c.v = 0; k.done = true; }
+}
+function sparksAt(c, vn) {
+  for (let e = 0; e < Math.min(30, vn * 2); e++) fx.emit(true, c.x, 0.4, c.z, (Math.random() - 0.5) * 12, 1 + Math.random() * 4, (Math.random() - 0.5) * 12, 0.35, 0.14, 0.05, 6, 3.4, 1, 1, 3, 9);
+}
+function detachWheel(c, k) {
+  const w = c.wheels?.find(w => w.pivot.visible); if (!w) return;
+  w.pivot.visible = false;
+  throwPart(c, 'tyre', k.vx * 0.6 + (Math.random() - 0.5) * 10, k.vz * 0.6 + (Math.random() - 0.5) * 10, 4 + Math.random() * 5);
+}
+let hitShake = 0;                                  // camera jolt from a crash, decays in a fraction of a second
+
 function crashOut(p, vn) {
   const fx0 = Math.sin(p.th), fz0 = Math.cos(p.th), v = Math.hypot(p.vx, p.vz);
   for (let e = 0; e < 60; e++) {
@@ -1471,7 +1552,12 @@ function crashOut(p, vn) {
     else fx.emit(true, p.x, 0.4, p.z, fx0 * v * 0.4 + r(), 1 + Math.random() * 4, fz0 * v * 0.4 + r(), 0.35, 0.14, 0.05, 6, 3.4, 1, 1, 3, 9);
   }
   p.dmg.fw = Math.max(p.dmg.fw, 1); p.dmg.floor = Math.max(p.dmg.floor, 0.8);
-  p.vx *= 0.12; p.vz *= 0.12; p.v *= 0.12;
+  // the front wing breaks off and flies; the car itself spins on along the barrier
+  const v0 = Math.hypot(p.vx, p.vz);
+  throwPart(p, 'wing', p.vx * 0.7, p.vz * 0.7, 3 + Math.random() * 3);
+  for (let e = 0; e < 4; e++) throwPart(p, 'shard', p.vx * 0.5 + (Math.random() - 0.5) * 12, p.vz * 0.5 + (Math.random() - 0.5) * 12, 2 + Math.random() * 5);
+  if (vn > 24) detachWheel(p, { vx: p.vx, vz: p.vz });
+  p.vx *= 0.55; p.vz *= 0.55; startCrash(p, vn > 22 && v0 > 45);
   if (!timed()) { retire(p, 'ACCIDENT'); return; }
   p.crashed = true;                                  // practice / qualifying: no more laps for you
   showMsg('CRASHED · SESSION OVER', 3.5, true, 'Are you OK? That was a big one. Our session is over.');
@@ -1482,6 +1568,11 @@ function retire(c, why) {
   if (c.dnf || c.finished || c.isSC || timed() || state !== 'race') return;
   c.dnf = true; c.why = why; c.dnfT = raceT; c.dnfLap = clamp(c.lapCount + 1, 1, sessLaps);
   c.wantPit = false; c.boost = false; c.offSide = Math.sign(c.d) || 1;
+  if (why === 'ACCIDENT' && !c.isPlayer && c.v > 15 && !c.crash) {        // an AI crash: it spins off at speed, losing its wing
+    c.x ??= 0; startCrash(c, c.v > 50);
+    const a = c.th + (Math.random() < 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.5); c.crash.vx = Math.sin(a) * c.v; c.crash.vz = Math.cos(a) * c.v;
+    throwPart(c, 'wing', c.crash.vx * 0.6, c.crash.vz * 0.6, 3 + Math.random() * 3);
+  }
   if (c.isPlayer) {
     say('dnfMe', [['ENG', why === 'DAMAGE' ? `That's it, ${c.driver.first}. Too much damage, we have to retire the car. Sorry.`
       : why === 'ACCIDENT' ? `${c.driver.first}, are you OK? ... Copy. Big impact, that's the end of our race.`
@@ -1498,6 +1589,8 @@ function retire(c, why) {
 // A retired AI car slows (trailing smoke unless it crashed), pulls onto the grass, stops, and is later cleared away.
 function updateRetired(c, dt) {
   if (c.gone) return;
+  if (c.crash && !c.crash.done) { crashStep(c, dt); return; }
+  if (c.crash) { if (raceT - c.dnfT > 14) { c.gone = true; c.mesh.visible = false; } return; }
   const crash = c.why === 'ACCIDENT';
   c.v = Math.max(0, c.v - (crash ? 28 : 8) * dt);
   if (c.v > 0.3) {
@@ -1558,6 +1651,12 @@ function resetPlayer() {
 // Energy store for boost, shared rules for every car: a full store gives ~8 s of boost; braking harvests it back.
 const ERS_RATE = (boosting, braking) => boosting ? -0.12 : braking ? 0.3 : 0.05;
 function updatePlayer(p, dt, live) {
+  if (p.crash) {
+    if (!p.crash.done) { crashStep(p, dt); p.onTrack = Math.abs(p.d) < HW + KERB + 0.4; p.steerVis *= 0.9; return; }
+    if (p.dnf || p.crashed) { p.vx = p.vz = p.v = 0; return; }
+    p.crash = null; p.roll = 0;                           // a spin: off you go again
+    if (live) say('spun', [['ENG', 'Spun around. Wait for a gap, then rejoin carefully.']], { prio: 2, cool: 10 });
+  }
   const A = opts.assist, grip = gripOf(p) * carPerf(p);
   let thr = live && (keys.KeyW || keys.ArrowUp) ? 1 : 0;
   let brkIn = live && (keys.KeyS || keys.ArrowDown || keys.Space) ? 1 : 0;
@@ -1786,6 +1885,7 @@ function collide(p) {
     if (pw < pl) {                                       // wheel to wheel
       const s = Math.sign(lat) || 1;
       p.x -= lx * s * pw * 0.6; p.z -= lz * s * pw * 0.6;
+      p.th -= s * pw * 0.05;                               // the touch turns the car a little
       o.d += Math.sign(o.d - p.d || s) * pw * 0.4;
       p.vx *= 0.995; p.vz *= 0.995;
       if (pw > 0.35 && Math.abs(p.v) > 20 && p.dmgCool <= 0) { addDamage(p, 'floor', 0.06 + Math.random() * 0.08); addDamage(o, 'floor', 0.06); p.dmgCool = 1.2; }
@@ -1795,40 +1895,146 @@ function collide(p) {
       if (vf - o.v > 4 && p.dmgCool <= 0) { addDamage(p, 'fw', (vf - o.v - 4) / 14); addDamage(o, 'rw', (vf - o.v - 4) / 22); p.dmgCool = 1; }
       if (!timed() && state === 'race' && !o.isSC && vf - o.v > 16 && raceT - p.lastPen > 10) penalise(5, 'CAUSING A COLLISION');
       p.vx += fx * (nv - vf); p.vz += fz * (nv - vf); o.v += 1.2;
+      if (vf - o.v > 14 && !o.isSC && !o.dnf && state === 'race' && !timed()) retire(o, 'ACCIDENT');   // a big hit from behind spins them out
     } else {                                             // they ran into us
       const dv = o.v - Math.max(p.v, 0);
       if (dv > 4 && p.dmgCool <= 0) { addDamage(p, 'rw', (dv - 4) / 16); addDamage(o, 'fw', (dv - 4) / 20); p.dmgCool = 1; }
       o.prog -= pl / DS; o.v = Math.min(o.v, Math.max(p.v, 0) * 0.95 + 1);
+      if (dv > 12 && !p.crash && state === 'race') { p.vx += fx * dv * 0.4; p.vz += fz * dv * 0.4; startCrash(p, false); }   // punted: we spin
     }
   }
 }
 
 // ───────────────────────── audio ─────────────────────────
-let actx, o1, o2, master, lp;
+let actx, master, eng = null, pass = null, noiseBuf = null;
+// The engine is modelled on a 1.6 litre V6 turbo hybrid: the crank turns at up to ~12,000 rpm in the race, the six
+// cylinders fire three times per turn, so the note is strongest at 3× the crank rate, with the rasp of the
+// other crank orders around it. Two exhaust banks slightly apart, an intake roar, the turbo whistle, the electric
+// motor's whine, ignition cuts on upshifts, and pops and crackles on the overrun.
+function v6Wave(ctx) {
+  const n = 40, re = new Float32Array(n), im = new Float32Array(n);
+  for (let h = 1; h < n; h++) {
+    const fire = h % 3 === 0 ? 1 : 0.32;                           // firing orders dominate, odd crank orders give the rasp
+    im[h] = fire * Math.pow(h, -0.72) * (1 + 0.25 * Math.sin(h * 1.7));
+  }
+  return ctx.createPeriodicWave(re, im);
+}
+function engineVoice(ctx, out, wave) {
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.setPeriodicWave(wave); o2.setPeriodicWave(wave);
+  const shaper = ctx.createWaveShaper(), curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 2.2); }
+  shaper.curve = curve;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.8;
+  const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 900; body.gain.value = 5; body.Q.value = 1.2;
+  const g1 = ctx.createGain(), g2 = ctx.createGain(), gain = ctx.createGain(); g1.gain.value = 0.55; g2.gain.value = 0.45; gain.gain.value = 0;
+  o1.connect(g1).connect(shaper); o2.connect(g2).connect(shaper); shaper.connect(body).connect(lp).connect(gain).connect(out);
+  o1.start(); o2.start();
+  return { o1, o2, lp, gain };
+}
+function noiseSource(ctx) {
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.start(); return src;
+}
 function initAudio() {
   if (actx) { actx.resume(); return; }
   try {
     actx = new AudioContext(); master = actx.createGain(); master.gain.value = 0;
-    lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500;
-    o1 = actx.createOscillator(); o1.type = 'sawtooth'; o2 = actx.createOscillator(); o2.type = 'square';
-    const g2 = actx.createGain(); g2.gain.value = 0.45;
-    o1.connect(lp); o2.connect(g2).connect(lp); lp.connect(master).connect(actx.destination); o1.start(); o2.start();
+    const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+    master.connect(comp).connect(actx.destination);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const wave = v6Wave(actx);
+    eng = engineVoice(actx, master, wave);
+    // intake and mechanical roar: band-passed noise that follows the revs
+    const ns = noiseSource(actx), nbp = actx.createBiquadFilter(); nbp.type = 'bandpass'; nbp.Q.value = 0.9;
+    const ng = actx.createGain(); ng.gain.value = 0; ns.connect(nbp).connect(ng).connect(master);
+    // turbo whistle and the MGU-K whine
+    const tb = actx.createOscillator(), tg = actx.createGain(); tb.type = 'sine'; tg.gain.value = 0; tb.connect(tg).connect(master); tb.start();
+    const kw = actx.createOscillator(), kg = actx.createGain(); kw.type = 'triangle'; kg.gain.value = 0; kw.connect(kg).connect(master); kw.start();
+    Object.assign(eng, { nbp, ng, tb, tg, kw, kg, gear: 0, lastThr: 0, pop: 0 });
+    // another car passing: its own engine, heard by distance and pitched by the Doppler effect
+    const pg = actx.createGain(); pg.gain.value = 1; pg.connect(master);
+    pass = engineVoice(actx, pg, wave);
   } catch (e) { actx = null; }
 }
+// a short burst: shift cuts, overrun pops, impacts
+function burst(dur, vol, freq, q = 1, type = 'bandpass') {
+  if (!actx || muted) return;
+  const t = actx.currentTime, src = actx.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = 0.7 + Math.random() * 0.6;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = actx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+  src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + dur + 0.05);
+}
+function crashSound(k) {
+  if (!actx || muted || paused) return;
+  burst(0.5 + k * 0.6, 0.5 * k + 0.1, 500, 0.6, 'lowpass');                  // the impact
+  burst(0.25 + k * 0.4, 0.25 * k, 3200, 0.8);                                  // carbon fibre breaking
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();   // the thump
+  o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(35, t + 0.35);
+  g.gain.setValueAtTime(0.6 * k + 0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+  o.connect(g).connect(master); o.start(t); o.stop(t + 0.45);
+}
 // A hidden tab stops drawing frames, so silence the engine directly instead of waiting for the next frame.
+// The radio voice is the phone's own speech: it would carry on reading queued messages after the game is closed or
+// switched away from, so stop it, drop the queue, and pause a session that is running.
+function goneAway() {
+  try { window.speechSynthesis?.cancel(); } catch {}
+  radio.clear();
+  if (state === 'race' || state === 'countdown' || state === 'formation') setPaused(true);
+  if (actx) { master.gain.cancelScheduledValues(actx.currentTime); master.gain.value = 0; actx.suspend(); }
+}
+addEventListener('pagehide', goneAway);
+addEventListener('blur', goneAway);                    // switching app or locking the phone
+document.addEventListener('freeze', goneAway);
+addEventListener('focus', () => { if (actx && !document.hidden) actx.resume(); });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) goneAway();
   if (!actx) return;
   if (document.hidden) { master.gain.cancelScheduledValues(actx.currentTime); master.gain.value = 0; actx.suspend(); } else actx.resume();
 });
 function updateAudio(rpm, thr) {
-  if (!actx) return;
+  if (!actx || !eng) return;
   // Only while actually driving: never in the menu, on the podium, on the results screen, paused, or with the tab hidden.
-  const driving = state === 'race' || state === 'countdown' || state === 'formation' || (state === 'finished' && $('results').classList.contains('hidden'));
-  const t = actx.currentTime, on = !muted && !paused && !document.hidden && driving;
-  const f = 85 + rpm * 340;
-  o1.frequency.setTargetAtTime(f, t, 0.03); o2.frequency.setTargetAtTime(f * 0.502, t, 0.03);
-  lp.frequency.setTargetAtTime(700 + rpm * 2600, t, 0.05);
-  master.gain.setTargetAtTime(on ? 0.035 + 0.05 * thr : 0, t, 0.06);
+  const driving = state === 'race' || state === 'countdown' || state === 'formation' || (state === 'finished' && $('results').classList.contains('hidden') && $('brief').classList.contains('hidden'));
+  const t = actx.currentTime, on = !muted && !paused && !document.hidden && driving && !replay;
+  const p = player, crashed = p && (p.dnf || p.crashed || (p.crash && !p.crash.done));
+  // crank speed: ~4,000 rpm idle, 10,500–12,000 through the gears
+  const erpm = crashed ? 3000 : state === 'countdown' ? 4200 + thr * 5800 : 4000 + rpm * 8200, rev = erpm / 60;
+  const tc = 0.025;
+  eng.o1.frequency.setTargetAtTime(rev, t, tc); eng.o2.frequency.setTargetAtTime(rev * 1.006, t, tc);
+  eng.lp.frequency.setTargetAtTime(900 + rpm * 4200 * (0.55 + 0.45 * thr), t, 0.04);
+  eng.nbp.frequency.setTargetAtTime(rev * 3 * 1.5, t, 0.05);
+  eng.ng.gain.setTargetAtTime(on ? 0.012 + 0.03 * thr * rpm : 0, t, 0.06);
+  const spd = p ? Math.abs(p.v) : 0;
+  eng.tb.frequency.setTargetAtTime(2200 + rpm * 4200, t, 0.08); eng.tg.gain.setTargetAtTime(on ? 0.004 * thr * rpm : 0, t, 0.15);
+  eng.kw.frequency.setTargetAtTime(500 + spd * 11, t, 0.05); eng.kg.gain.setTargetAtTime(on && spd > 3 ? 0.0025 + (p.boost ? 0.004 : 0) : 0, t, 0.1);
+  // gearshifts: the ignition cut makes a short gap on the way up; the way down blips and crackles
+  const gear = p && state === 'race' ? Math.floor(clamp(spd / (VMAX + 8), 0, 0.999) * 8) : 0;
+  let cut = 1;
+  if (on && gear !== eng.gear) {
+    if (gear > eng.gear && thr) { cut = 0.25; eng.cutT = 0.05; } else if (gear < eng.gear) { burst(0.09, 0.05, 1800, 1.5); }
+    eng.gear = gear;
+  }
+  if (eng.cutT > 0) { eng.cutT -= 1 / 60; cut = 0.25; }
+  // lifting off at high revs: pops and bangs on the overrun
+  if (on && eng.lastThr && !thr && rpm > 0.6) eng.pop = 0.7;
+  eng.lastThr = thr;
+  if (on && eng.pop > 0) { eng.pop -= 1 / 60; if (Math.random() < 0.18) burst(0.05 + Math.random() * 0.05, 0.04 + Math.random() * 0.05, 700 + Math.random() * 1500, 1.2); }
+  eng.gain.gain.setTargetAtTime(on ? (0.05 + 0.07 * thr) * cut * (crashed ? 0.4 : 1) : 0, t, cut < 1 ? 0.008 : 0.05);
+  // the nearest other car within ~80 m: louder as it gets close, higher when it comes towards us (Doppler)
+  let near = null, nd = 80;
+  if (on && p && state === 'race') for (const c of cars) {
+    if (c === p || c.dnf || c.gone || c.pit) continue;
+    const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < nd) { nd = d; near = c; }
+  }
+  if (near) {
+    const dx = near.x - p.x, dz = near.z - p.z, dl = Math.max(1, Math.hypot(dx, dz));
+    const vr = ((Math.sin(near.th) * near.v - p.vx) * dx + (Math.cos(near.th) * near.v - p.vz) * dz) / dl;   // >0 moving away
+    const dop = 343 / (343 + clamp(vr, -120, 120)), crev = (4000 + clamp(Math.abs(near.v) / VMAX, 0.2, 1) * 8000) / 60 * dop;
+    pass.o1.frequency.setTargetAtTime(crev, t, 0.04); pass.o2.frequency.setTargetAtTime(crev * 1.007, t, 0.04);
+    pass.lp.frequency.setTargetAtTime(1200 + 2400 * (1 - nd / 80), t, 0.05);
+    pass.gain.gain.setTargetAtTime(0.09 * Math.pow(1 - nd / 80, 2), t, 0.05);
+  } else pass.gain.gain.setTargetAtTime(0, t, 0.1);
+  master.gain.setTargetAtTime(on ? 1 : 0, t, 0.06);
 }
 
 // ───────────────────────── HUD ─────────────────────────
@@ -2123,7 +2329,7 @@ function startSeason() {
 function startSession() {
   garageView = false;
   saveProgress(wk.i); REC.f.length = 0;
-  for (const d of debris) scene.remove(d.m); debris.length = 0;
+  for (const d of debris) scene.remove(d.m); debris.length = 0; clearParts();
   sess = wk.list[wk.i]; sessDur = SESS[sess].timed || 0; flag = false;
   qs = sess === 'quali' ? { seg: 1 } : null;
   secBest = [0, 0, 0];
@@ -2638,8 +2844,7 @@ function updateCamera(dt) {
       const kerb = Math.abs(p.d) > HW - 0.3 && Math.abs(p.d) < HW + KERB + 0.3 && !p.pit;
       const amp = (sp * sp * 0.012 + (kerb ? 0.05 * sp : 0)) * (onboard ? 0.6 : 1);
       shakeT += dt;
-      camPos.y += amp * (Math.sin(shakeT * 61) + Math.sin(shakeT * 37.3) * 0.6);
-      camPos.x += amp * 0.5 * Math.sin(shakeT * 47.1); camPos.z += amp * 0.5 * Math.cos(shakeT * 53.7);
+      void amp;                                          // (no camera shake: the view stays steady at any speed)
     }
     camera.position.copy(camPos); camera.lookAt(look);
     camera.fov += (fov - camera.fov) * Math.min(1, 5 * dt); camera.updateProjectionMatrix();
@@ -2685,7 +2890,7 @@ function step(dt) {
     if (!p.pit) collide(p);
     if (sc) updateSC(dt);
     if (vsc) updateVSC(dt);
-    updateDebris(dt);
+    updateDebris(dt); updateParts(dt);
     if (player.cool && state === 'race') updateCoolDown(dt);
     if (!T && state === 'race' && raceT > scAt) {   // the safety car comes out for a car that crashed out
       scAt = Infinity;
@@ -2829,4 +3034,4 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { step: dt => step(dt), makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { step: dt => step(dt), get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
