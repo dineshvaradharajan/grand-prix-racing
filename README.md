@@ -47,8 +47,7 @@ Weekends and championships are saved at the start and end of every session (up t
 - Between sessions your car waits in its pit box in front of the team garage.
 - Flags: under a yellow flag every car slows itself to about 200 km/h before the zone and through it (no overtaking). A wing breaking off leaves debris on the track, which brings out the virtual safety car. A flag marshal on a stand at the start/finish line waves the green flag at the start, yellow, red and the chequered flag.
 - Start lights: five big lights on the gantry over the line, with repeaters beside the grid; the on-screen lights stay up, dark, for a moment after they go out.
-- Rival drivers: they drive a real racing line (wide, apex, wide) and steer along it. They pick a side and attack under braking, cover the inside once per straight, leave a car's width side by side, save boost for a fight, and under pressure sometimes lock up and run wide. They have good and bad laps. They do not crash into each other; now and then one goes off on its own.
-- Assists: the steering assist follows a calmer version of the racing line, and the braking assist also brakes for a slower car in front.
+- AI cars do not hit each other; now and then one goes off on its own.
 - Boost: every car, AI included, has the same energy store: about 8 s of boost when full, recharged under braking.
 - Car numbers: every driver has their own number. Five of the downloaded models (Audi, Cadillac, Ferrari, McLaren, Mercedes) redraw the number and name for the second driver; the others have it painted into the livery.
 - Cars: the wheels of every model spin and the fronts steer; every car has the same detailed steering wheel (drawn only up close).
