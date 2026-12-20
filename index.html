@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=33">
+<link rel="stylesheet" href="./src/style.css?v=34">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -90,6 +90,7 @@
     <div class="setBox"><h4>SPEED UNITS</h4><div id="unitChoices" class="seg"></div><p></p></div>
     <div class="setBox"><h4>VIBRATION</h4><div id="buzzChoices" class="seg"></div><p>Buzz on kerbs, hits and lights out. Android phones only: iPhone browsers do not allow vibration.</p></div>
     <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
+    <div class="setBox"><h4>TOUCH WHEEL</h4><div id="wheelChoices" class="seg"></div><p>Quick reaches full lock with a smaller thumb movement.</p></div>
     <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
       <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
       <b>Q</b> pit request (cycles tyre) · <b>C</b> change camera · <b>B</b> look back · <b>R</b> reset to track · <b>P / Esc</b> pause · <b>M</b> mute
@@ -166,6 +167,7 @@
   <div id="touch" class="hidden">
     <div class="tbar"><button data-act="pause">II</button><button data-act="cam">CAM</button><button data-act="pit">PIT</button></div>
     <!-- steering wheel: put a thumb on it and turn, like the real thing; it springs back to centre on release -->
+    <div id="wheelZone"></div>
     <div id="wheel" class="tleft"><svg viewBox="-100 -80 200 160" aria-label="Steering wheel">
       <path class="wGrip" d="M-96 -30 Q-100 -62 -70 -64 L-52 -64 L-44 -40 L-44 46 Q-46 66 -66 70 L-78 70 Q-98 66 -96 40 Z"/>
       <path class="wGrip" d="M96 -30 Q100 -62 70 -64 L52 -64 L44 -40 L44 46 Q46 66 66 70 L78 70 Q98 66 96 40 Z"/>
@@ -237,7 +239,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=72"></script>
+<script type="module" src="./src/main.js?v=73"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

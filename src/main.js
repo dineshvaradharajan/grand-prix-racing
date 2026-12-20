@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=19';
+import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=20';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=12';
+import { initMenu } from './menu.js?v=13';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=10';
 import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
@@ -61,7 +61,7 @@ const CROWD = PHONE ? [1, 0.5, 0.2, 0][LIGHT] : 1;
 const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
-  gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2 };   // touch: 0 auto, 1 on, 2 off
+  gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2, wheel: 1 };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
 const saveOpts = () => { try { localStorage.setItem('gp-opts', JSON.stringify(opts)); } catch (e) { /* private mode */ } };
 // Tyre compounds: g = dry grip, rate = how fast they wear (1 ≈ worn out after one race distance).
@@ -87,11 +87,17 @@ function setWeather() {
   wx.next = w === 1 ? 30 + Math.random() * 50 : Infinity;
 }
 // Grip multiplier for a car's tyres: compound, wear (falls off a cliff past ~85%), and slicks vs wets on a wet track.
+// What a damaged wing does to the player's car, by speed (wings only work with air over them): no front wing and the
+// nose stops answering (understeer); no rear wing and the back steps out (oversteer), with less drag on the straights.
+function wingLoss(c, v) {
+  const a = Math.min(1, v / 50) ** 1.5;
+  return { front: 1 - 0.42 * c.dmg.fw * a, rear: c.dmg.rw * a };
+}
 function gripOf(c) {
   const k = COMPS[c.tyre.comp], w = c.tyre.wear;
   const wear = 1 - 0.12 * w * w - Math.max(0, w - 0.85) * 1.4;
   const water = c.tyre.comp === 3 ? 1 - 0.1 * wx.wet : 1 - 0.42 * wx.wet;
-  const d = c.dmg, dmg = d ? 1 - 0.3 * d.fw - 0.12 * d.floor - 0.1 * d.rw : 1;
+  const d = c.dmg, dmg = !d ? 1 : c.isPlayer ? 1 - 0.1 * d.fw - 0.12 * d.floor - 0.06 * d.rw : 1 - 0.3 * d.fw - 0.12 * d.floor - 0.18 * d.rw;   // (the player's wings: see wingLoss)
   return k.g * wear * water * dmg * tempGrip(c);
 }
 // A grand prix weekend: three timed practice sessions and qualifying, then a short sprint and the race (both gridded
@@ -639,7 +645,7 @@ function buildGrid(kind = 'menu') {
 }
 function newCar(team, prog, lane, isPlayer, skill, entry = null) {
   const drv = driverOf(team, entry ? entry.k : 0), built = buildCar(team, team.id === 'sc' ? null : drv);
-  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, drv3d: built.driver, sw: built.steerWheel, css: team.chip,
+  const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, wings: built.wings, drv3d: built.driver, sw: built.steerWheel, css: team.chip,
     prog, d: lane, lane: lane * 0.5, v: 0, x: 0, z: 0, th: 0, vx: 0, vz: 0, steer: 0, steerVis: 0,
     ti: 0, sPrev: 0, finished: false, finishT: 0, ers: 1, boost: false, onTrack: true, roll: 0,
     lapCount: Math.floor(prog / N), lapT: 0, last: 0, best: 0, valid: true,
@@ -692,16 +698,49 @@ function lapCheck(c) {
   return true;
 }
 function place(c, dt) {
-  const flip = c.crash?.flip || 0;
-  c.mesh.position.set(c.x, 0.03 + (c.crash?.y || 0) + (1 - Math.cos(flip)) * 0.5 + Math.abs(Math.sin(flip)) * 0.45, c.z); c.mesh.rotation.y = c.th; c.mesh.rotation.z = flip; c.body.rotation.z = c.roll;
+  const R = c.rep, flip = R ? R.flip : c.crash?.flip || 0;
+  c.mesh.position.set(c.x, 0.03 + (R ? R.y : c.crash?.y || 0) + (1 - Math.cos(flip)) * 0.5 + Math.abs(Math.sin(flip)) * 0.45, c.z); c.mesh.rotation.y = c.th; c.mesh.rotation.z = flip; c.body.rotation.z = c.roll;
   if (dt > 0) {                                             // the car dives on the brakes and squats on the power
     const acc = clamp((c.v - (c.vWas ?? c.v)) / dt, -60, 25); c.vWas = c.v; c.acc = (c.acc || 0) + (acc - (c.acc || 0)) * Math.min(1, 9 * dt);
     c.body.rotation.x = clamp(-c.acc * 0.00045, -0.012, 0.024);
     c.heat = clamp((c.heat || 0) + (c.acc < -18 ? 1.3 : -0.45) * dt, 0, 1);   // brake discs
   }
   const spin = c.v * dt / WHEEL_RADIUS;
-  for (const w of c.wheels) { w.mesh.rotation.x += spin; if (w.front) w.pivot.rotation.y = c.steerVis; }
+  const lost = R ? R.lost : c.lost || 0, bent = R ? R.bent : c.bent || 0;
+  c.wheels.forEach((w, k) => {
+    w.mesh.rotation.x += bent >> k & 1 ? 0 : spin; if (w.front) w.pivot.rotation.y = c.steerVis + (bent >> k & 1 ? 0.35 : 0);
+    w.pivot.visible = !(lost >> k & 1); w.pivot.rotation.z = bent >> k & 1 ? Math.sign(w.pivot.position.x) * 0.38 : 0;   // torn off / broken suspension
+  });
+  showWings(c, R ? R.wings : wingCode(c), !R && dt > 0);
+  if (!c.pit) c.body.position.y = !R && !c.crash && c.v > 12 && Math.abs(c.d) > HW - 0.2 && Math.abs(c.d) < HW + KERB && !(c.isPlayer && (camMode === 2 || camMode === 3 || camMode === 5)) ? Math.random() * 0.018 : 0;   // rattles over the kerbs
   if (c.sw) c.sw.rotation.z = -c.steerVis * 2.4;                     // the steering wheel turns with the front wheels
+}
+
+// ───────────────────────── wings ─────────────────────────
+// The wings you see are the wings the car has: a light hit bends one, past 45% half the front wing snaps off (the side
+// that was hit) or the rear wing hangs loose, past 80% it is gone. The piece that flies away is the car's own wing.
+// Code: bit 0 left front gone, bit 1 right front gone, bit 2 front bent, bits 3–4 rear wing (0 fine, 1 bent, 2 hanging, 3 gone).
+function wingCode(c) {
+  const { fw, rw } = c.dmg, L = (c.fwSide || 1) > 0;
+  return (fw >= 0.8 ? 3 : fw >= 0.45 ? (L ? 1 : 2) : 0) | (fw > 0.15 ? 4 : 0) | (rw >= 0.8 ? 3 : rw >= 0.45 ? 2 : rw > 0.15 ? 1 : 0) << 3;
+}
+function showWings(c, code, fly) {
+  const was = c.wst; if (!c.wings || was === code) return;
+  c.wst = code;
+  const parts2 = c.wings.split ? c.wings.split(code > 0) : true;      // (the built-in cars always have theirs separate)
+  const gone = { fwL: code & 1, fwR: code & 2, rw: code >> 3 === 3 }, had = { fwL: was & 1, fwR: was & 2, rw: was >> 3 === 3 };
+  for (const k in gone) { const g = c.wings[k]; if (!g) continue; if (fly && was !== undefined && gone[k] && !had[k]) throwWing(c, g); g.visible = !gone[k] && parts2; }
+  const { fwL, fwR, rw } = c.wings, bend = code & 4 ? 1 : 0, r = code >> 3;
+  if (fwL) fwL.rotation.set(bend * 0.05, 0, bend * -0.07);       // drooping tips
+  if (fwR) fwR.rotation.set(bend * 0.05, 0, bend * 0.07);
+  if (rw) rw.rotation.set(r === 2 ? -0.45 : r ? -0.1 : 0, 0, r === 2 ? 0.3 : r ? 0.07 : 0);
+}
+function throwWing(c, g) {
+  if (c.pit) return;
+  c.mesh.updateMatrixWorld(true);
+  const m = g.clone(true); g.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.visible = true; scene.add(m);
+  const vx = c.crash ? c.crash.vx : Math.sin(c.th) * c.v, vz = c.crash ? c.crash.vz : Math.cos(c.th) * c.v, q = () => Math.random() - 0.5, rear = g === c.wings.rw;
+  addPart({ m, v: new THREE.Vector3(vx * 0.72 + q() * 7, 2.5 + Math.random() * (rear ? 5 : 3), vz * 0.72 + q() * 7), w: new THREE.Vector3(q() * 14, q() * 10, q() * 14), t: 0, r: rear ? 0.12 : 0.07, flat: true });
 }
 
 // ───────────────────────── replay ─────────────────────────
@@ -711,8 +750,8 @@ const REC = { f: [], acc: 0 }, REC_MAX = 400;
 function recFrame(dt) {
   if ((REC.acc += dt) < 0.1) return;
   REC.acc = 0;
-  const a = new Float32Array(cars.length * 5);
-  cars.forEach((c, i) => { a.set([c.x, c.z, c.th, c.v, c.steerVis || 0], i * 5); });
+  const a = new Float32Array(cars.length * 10);
+  cars.forEach((c, i) => { a.set([c.x, c.z, c.th, c.v, c.steerVis || 0, c.crash?.y || 0, c.crash?.flip || 0, wingCode(c), c.lost || 0, c.bent || 0], i * 10); });
   REC.f.push({ t: raceT, a, vis: cars.map(c => c.mesh.visible) });
   if (REC.f.length > REC_MAX) REC.f.shift();
 }
@@ -724,7 +763,7 @@ function startReplay() {
 }
 function endReplay() {
   if (!replay) return;
-  cars.forEach((c, i) => { const k = replay.keep[i]; if (!k) return; [c.x, c.z, c.th, c.v, c.steerVis] = k; c.mesh.visible = k[5]; place(c, 0); });
+  cars.forEach((c, i) => { const k = replay.keep[i]; if (!k) return; [c.x, c.z, c.th, c.v, c.steerVis] = k; c.mesh.visible = k[5]; c.rep = null; place(c, 0); });
   camera.fov = replay.fov; camera.updateProjectionMatrix();
   replay = null; $('replayBar').classList.add('hidden'); show('results', true);
 }
@@ -734,9 +773,10 @@ function updateReplay(dt) {
   let j = 1; while (j < F.length - 1 && F[j].t < replay.t) j++;
   const A = F[j - 1], B = F[j], u = clamp((replay.t - A.t) / Math.max(1e-3, B.t - A.t), 0, 1);
   cars.forEach((c, i) => {
-    const o = i * 5; if (o >= A.a.length) return;
+    const o = i * 10; if (o >= A.a.length) return;
     c.x = A.a[o] + (B.a[o] - A.a[o]) * u; c.z = A.a[o + 1] + (B.a[o + 1] - A.a[o + 1]) * u;
     c.th = A.a[o + 2] + wrapPi(B.a[o + 2] - A.a[o + 2]) * u; c.v = A.a[o + 3]; c.steerVis = A.a[o + 4];
+    c.rep = { y: A.a[o + 5] + (B.a[o + 5] - A.a[o + 5]) * u, flip: A.a[o + 6] + (B.a[o + 6] - A.a[o + 6]) * u, wings: A.a[o + 7], lost: A.a[o + 8], bent: A.a[o + 9] };
     c.mesh.visible = A.vis[i]; place(c, dt);
   });
   const left = F[F.length - 1].t - replay.t;
@@ -914,9 +954,10 @@ function penalise(sec, why, c = player) {
 }
 // ───────────────────────── damage ─────────────────────────
 // Front wing, rear wing and floor, 0–1 each. Damage costs grip (see gripOf); wings are replaced at a pit stop, the floor is not.
-function addDamage(c, part, amt) {
+function addDamage(c, part, amt, side = 0) {               // side: which half of the front wing took it (+1 left)
   if (amt <= 0.02 || c.isSC || c.dnf || state !== 'race') return;
   const before = c.dmg[part], after = Math.min(1, before + amt);
+  if (part === 'fw' && before < 0.45) c.fwSide = side || c.fwSide || (Math.random() < 0.5 ? 1 : -1);
   c.dmg[part] = after;
   if ((part === 'fw' || part === 'rw') && before < 0.45 && after >= 0.45) dropDebris(c);   // a wing breaks up
   const fx0 = Math.sin(c.th), fz0 = Math.cos(c.th), off = part === 'fw' ? 2.7 : part === 'rw' ? -2.5 : 0, v = Math.max(0, c.v);
@@ -940,12 +981,12 @@ function damageRadio(part, a, b) {
   const M = {
     fw: [null,
       [['DRV', 'Touched something there. The front wing feels a bit off.'], ['ENG', 'Copy, we can see light front wing damage. The car is fine, keep pushing.']],
-      [['DRV', 'Front wing is broken! Big understeer!'], ['ENG', 'Understood. Box this lap, box this lap. We will change the nose.']],
-      [['DRV', "I've lost the front wing!"], ['ENG', 'Box, box. Bring it in, new nose is ready.']]],
+      [['DRV', 'Half the front wing is gone! Big understeer!'], ['ENG', 'Understood. Box this lap, box this lap. We will change the nose.']],
+      [['DRV', "I've lost the whole front wing! It won't turn!"], ['ENG', 'Box, box. Brake early. Bring it in, new nose is ready.']]],
     rw: [null,
       [['DRV', 'Someone hit me from behind!'], ['ENG', 'Yes, we saw it. Small rear wing damage, we are checking the data.']],
-      [['ENG', "Rear wing is damaged, you'll be slow in the fast corners. Box this lap."]],
-      [['DRV', 'The rear is so loose!'], ['ENG', 'Rear wing is badly damaged. Box, box.']]],
+      [['DRV', 'The rear wing is hanging off!'], ['ENG', 'We see it. The rear will be loose in the fast corners. Box this lap.']],
+      [['DRV', 'The rear wing is gone! The rear is so loose!'], ['ENG', 'Copy, no rear wing. Easy in the corners, box, box.']]],
     floor: [null,
       [['DRV', 'Contact! Is the car okay?'], ['ENG', "Some floor damage. It's costing about two tenths a lap. Stay out."]],
       [['ENG', "Floor damage is big, we're losing a lot of downforce. Manage it, we can patch some of it at the stop."]],
@@ -1499,18 +1540,29 @@ function throwPart(c, kind, vx, vz, vy) {
   const mat = kind === 'tyre' ? partMats.tyre : (partMats[c.team.id] ||= new THREE.MeshStandardMaterial({ color: c.team.chip, roughness: 0.5, metalness: 0.3 }));
   const m = new THREE.Mesh(partGeo[kind], mat); m.castShadow = true;
   m.position.set(c.x + (Math.random() - 0.5) * 1.5, 0.5, c.z + (Math.random() - 0.5) * 1.5); scene.add(m);
-  parts.push({ m, v: new THREE.Vector3(vx, vy, vz), w: new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18), t: 0, r: kind === 'tyre' ? 0.34 : 0.05 });
+  addPart({ m, v: new THREE.Vector3(vx, vy, vz), w: new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18), t: 0, r: kind === 'tyre' ? 0.34 : 0.05, flat: kind !== 'tyre' });
 }
+const PARTS_MAX = PHONE ? 36 : 90;
+function addPart(q) { parts.push(q); while (parts.length > PARTS_MAX) scene.remove(parts.shift().m); }
 function updateParts(dt) {
   for (let i = parts.length - 1; i >= 0; i--) {
     const q = parts[i]; q.t += dt;
     if (q.t > 45) { scene.remove(q.m); parts.splice(i, 1); continue; }
+    if (q.m.position.y < 0.5 && q.t > 0.5) for (const c of cars) {        // a car runs over it: it is kicked away
+      if (c.gone || Math.abs(c.v) < 8) continue;
+      const dx = q.m.position.x - c.x, dz = q.m.position.z - c.z, f0 = Math.sin(c.th), f1 = Math.cos(c.th);
+      if (Math.abs(dx * f0 + dz * f1) > 2.6 || Math.abs(dx * f1 - dz * f0) > 0.95) continue;
+      const sd = Math.sign(dx * f1 - dz * f0) || 1, k = 3 + Math.random() * 4; q.rest = false; q.t = Math.max(q.t, 0.6);
+      q.v.set(f0 * c.v * 0.5 + f1 * sd * k, 1.5 + Math.random() * 3, f1 * c.v * 0.5 - f0 * sd * k); q.w.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+      if (c.isPlayer) crashSound(0.12); break;
+    }
     if (q.rest) continue;
     q.v.y -= 9.81 * dt; q.m.position.addScaledVector(q.v, dt);
     q.m.rotation.x += q.w.x * dt; q.m.rotation.y += q.w.y * dt; q.m.rotation.z += q.w.z * dt;
     if (q.m.position.y < q.r) {                              // hits the ground: bounce, lose speed, spin less
       q.m.position.y = q.r; if (q.v.y < 0) q.v.y *= -0.38;
       q.v.x *= 0.72; q.v.z *= 0.72; q.w.multiplyScalar(0.7);
+      if (q.flat) for (const a of ['x', 'z']) { const e = q.m.rotation[a]; q.m.rotation[a] += (Math.round(e / Math.PI) * Math.PI - e) * 0.35; }   // settles flat
       if (Math.abs(q.v.y) < 0.6 && Math.hypot(q.v.x, q.v.z) < 0.4) q.rest = true;
     }
   }
@@ -1527,16 +1579,23 @@ function locate(c) {
 }
 // Start a crash: speed and direction from the car (or given), a spin from the hit. A car that is not out of the race
 // spins to a stop and drives on (endSpin).
-function startCrash(c, hard, w = null) {
+function startCrash(c, hard, w = null, lift = 0) {         // lift: wheel over wheel, the car is thrown up
   if (c.crash && !c.crash.done) return;
   const own = c.isPlayer, hx = own ? c.vx : Math.sin(c.th) * c.v + LX[idx(c.prog)] * (c.kd || 0), hz = own ? c.vz : Math.cos(c.th) * c.v + LZ[idx(c.prog)] * (c.kd || 0);
   const v = Math.hypot(hx, hz);
   if (!own) c.ti = idx(c.prog);                              // rivals do not track their nearest point while on their line
   const sg = w ? Math.sign(w) : Math.random() < 0.5 ? -1 : 1;
-  c.crash = { vx: hx, vz: hz, w: sg * Math.max(Math.abs(w || 0), (3.5 + Math.random() * 3.5) * Math.min(1, v / 35)), t: 0, y: 0, vy: hard ? 4 + Math.random() * 3 : 0, flip: 0, wf: hard && v > 15 ? sg * (4 + Math.random() * 4) : 0 };
+  c.crash = { vx: hx, vz: hz, w: sg * Math.max(Math.abs(w || 0), (3.5 + Math.random() * 3.5) * Math.min(1, v / 35)), t: 0, y: 0, vy: hard ? 4 + Math.random() * 3 : lift, flip: 0, wf: hard && v > 15 ? sg * (4 + Math.random() * 4) : lift * sg * 0.35 };
   c.kd = c.kw = c.yawV = 0;
   crashSound(clamp(v / 60, 0.3, 1));
 }
+// Two cars touch and one of them spins: its race is over (in practice and qualifying it spins and carries on).
+function spinOut(c, w = null, lift = 0) {
+  if (c.isSC || c.finished || c.gone) return;
+  startCrash(c, false, w, lift);
+  if (!c.dnf && !timed()) retire(c, 'COLLISION');
+}
+let pileT = [];                                    // when the latest collisions were: three close together bring out the safety car
 function crashStep(c, dt) {
   const k = c.crash; k.t += dt;
   const loc = locate(c), off = Math.abs(c.d) > HW + KERB + 0.4, grav = off && inGravel(loc, c.d), air = k.y > 0.05;
@@ -1561,31 +1620,36 @@ function crashStep(c, dt) {
     c.x -= LX[loc] * sg * over; c.z -= LZ[loc] * sg * over;
     if (vn > 0) {
       k.vx -= LX[loc] * sg * vn * 1.3; k.vz -= LZ[loc] * sg * vn * 1.3; k.vx *= 0.75; k.vz *= 0.75;   // the barrier soaks up a lot of it
-      k.w += (Math.random() - 0.5) * vn * 0.6;
+      const head = (Math.sin(c.th) * LX[loc] + Math.cos(c.th) * LZ[loc]) * sg;                           // nose first (+1), side on (0), tail first (−1)
+      k.w = clamp(k.w - sg * head * vn * 0.28 + (Math.random() - 0.5) * vn * 0.2, -9, 9);                 // the end that hits is stopped, the rest swings round
+      if (vn > 5) addDamageHit(c, head, vn);
       if (vn > 3) { crashSound(Math.min(1, vn / 25)); sparksAt(c, vn); if (c.isPlayer) buzz(200); }
-      if (vn > 9) { throwPart(c, 'shard', k.vx * 0.5, k.vz * 0.5, 3 + Math.random() * 3); if (c.dnf) k.vy = Math.max(k.vy, vn * 0.16); }
+      if (vn > 9) { throwPart(c, 'shard', k.vx * 0.5, k.vz * 0.5, 3 + Math.random() * 3); if (c.dnf) k.vy = Math.max(k.vy, vn * 0.16); bendWheel(c, sg); }
       if (vn > 13 && c.dnf && !k.lostWheel) { k.lostWheel = true; detachWheel(c, k); }
     }
   }
   // a sliding car takes others with it
   for (const o of cars) {
-    if (o === c || o.gone || o.pit || k.y > 1 || o.crash && !o.crash.done) continue;
+    if (o === c || o.gone || o.pit || k.y > 1 || o.crash?.y > 1) continue;
+    const ok = o.crash && !o.crash.done ? o.crash : null;                                            // also sliding
     const dx = o.x - c.x, dz = o.z - c.z, q = Math.hypot(dx, dz);
     if (q > 3.6 || q < 0.01) continue;
-    const nx = dx / q, nz = dz / q, ov = o.isPlayer ? [o.vx, o.vz] : [Math.sin(o.th) * o.v, Math.cos(o.th) * o.v];
+    const nx = dx / q, nz = dz / q, ov = ok ? [ok.vx, ok.vz] : o.isPlayer ? [o.vx, o.vz] : [Math.sin(o.th) * o.v, Math.cos(o.th) * o.v];
     const vn = (k.vx - ov[0]) * nx + (k.vz - ov[1]) * nz;
     c.x -= nx * (3.6 - q) * 0.5; c.z -= nz * (3.6 - q) * 0.5;
     if (vn <= 0.5) continue;
     const J = vn * 0.65; k.vx -= nx * J; k.vz -= nz * J; k.w += (Math.random() - 0.5) * vn * 0.3;
-    if (o.crash) { if (vn > 5) sparksAt(c, vn); continue; }
+    if (ok) { ok.vx += nx * J; ok.vz += nz * J; ok.w = clamp(ok.w + (Math.random() - 0.5) * vn * 0.3, -9, 9); }
+    if (o.crash) { if (vn > 5) { sparksAt(c, vn); crashSound(Math.min(1, vn / 25)); if (c.dnf && vn > 9) bendWheel(c, Math.random() < 0.5 ? 1 : -1); } continue; }
     knock(o, nx * J, nz * J, (Math.random() - 0.5) * vn * 0.12);
     if (vn > 3) { crashSound(Math.min(1, vn / 25)); sparksAt(o, vn); }
     if (vn > 5) addDamage(o, o.isPlayer || Math.random() < 0.5 ? 'fw' : 'floor', Math.min(0.5, (vn - 4) / 28));
-    if (vn > (o.isPlayer ? 14 : 11) && state === 'race' && !o.dnf && !o.finished) startCrash(o, false);
+    if (vn > (o.isPlayer ? 14 : 12) && state === 'race' && !o.dnf && !o.finished) spinOut(o, null, vn > 20 ? vn * 0.11 : 0);
+    if (vn > 7 && state === 'race' && !c.dnf && !c.finished && !timed()) retire(c, 'COLLISION');          // it was spinning and has now hit a car
   }
   c.v = Math.hypot(k.vx, k.vz);
   if (c.isPlayer) { c.vx = k.vx; c.vz = k.vz; }
-  c.roll = 0;
+  c.roll = air ? 0 : clamp((k.vx * Math.cos(c.th) - k.vz * Math.sin(c.th)) * 0.004, -0.07, 0.07);          // leans on its outside wheels
   if (!c.dnf && !c.crashed && k.y <= 0 && !k.vy && k.t > 0.9 && c.v < 7) { k.done = true; k.flip = 0; }       // a spin: catch it and go again
   else if (c.v < 0.4 && Math.abs(k.w) < 0.25 && k.y <= 0 && !k.vy) { c.v = 0; k.done = true; }
 }
@@ -1612,9 +1676,17 @@ function aiKnock(c, dt) {
 function sparksAt(c, vn) {
   for (let e = 0; e < Math.min(30, vn * 2); e++) fx.emit(true, c.x, 0.4, c.z, (Math.random() - 0.5) * 12, 1 + Math.random() * 4, (Math.random() - 0.5) * 12, 0.35, 0.14, 0.05, 6, 3.4, 1, 1, 3, 9);
 }
+function bendWheel(c, sg) {                            // a wheel on the side that hit is left hanging at an angle
+  const k = c.wheels.findIndex((w, k) => Math.sign(w.pivot.position.x) === sg && !((c.lost | c.bent) >> k & 1)); if (k >= 0) c.bent = (c.bent || 0) | 1 << k;
+}
+function addDamageHit(c, head, vn) {                  // whichever end meets the barrier is the end that breaks
+  if (state !== 'race') return;
+  const part = head > 0.4 ? 'fw' : head < -0.4 ? 'rw' : 'floor', amt = (vn - 4) / 22;
+  if (c.dnf || c.crashed) { if (part !== 'floor') c.dmg[part] = Math.min(1, c.dmg[part] + amt); } else addDamage(c, part, part === 'floor' ? amt * 0.5 : amt);
+}
 function detachWheel(c, k) {
-  const w = c.wheels?.find(w => w.pivot.visible); if (!w) return;
-  w.pivot.visible = false;
+  const i = c.wheels.findIndex((w, j) => !((c.lost || 0) >> j & 1)); if (i < 0) return;
+  c.lost = (c.lost || 0) | 1 << i;
   throwPart(c, 'tyre', k.vx * 0.6 + (Math.random() - 0.5) * 10, k.vz * 0.6 + (Math.random() - 0.5) * 10, 4 + Math.random() * 5);
 }
 let hitShake = 0;                                  // camera jolt from a crash, decays in a fraction of a second
@@ -1627,9 +1699,7 @@ function crashOut(p, vn) {
     else fx.emit(true, p.x, 0.4, p.z, fx0 * v * 0.4 + r(), 1 + Math.random() * 4, fz0 * v * 0.4 + r(), 0.35, 0.14, 0.05, 6, 3.4, 1, 1, 3, 9);
   }
   p.dmg.fw = Math.max(p.dmg.fw, 1); p.dmg.floor = Math.max(p.dmg.floor, 0.8);
-  // the front wing breaks off and flies; the car itself spins on along the barrier
-  const v0 = Math.hypot(p.vx, p.vz);
-  throwPart(p, 'wing', p.vx * 0.7, p.vz * 0.7, 3 + Math.random() * 3);
+  // the front wing breaks off and flies (see showWings); the car itself spins on along the barrier
   for (let e = 0; e < 4; e++) throwPart(p, 'shard', p.vx * 0.5 + (Math.random() - 0.5) * 12, p.vz * 0.5 + (Math.random() - 0.5) * 12, 2 + Math.random() * 5);
   if (vn > 24) detachWheel(p, { vx: p.vx, vz: p.vz });
   p.vx *= 0.55; p.vz *= 0.55; p.crash = null; startCrash(p, true);
@@ -1643,28 +1713,36 @@ function retire(c, why) {
   if (c.dnf || c.finished || c.isSC || timed() || state !== 'race') return;
   c.dnf = true; c.why = why; c.dnfT = raceT; c.dnfLap = clamp(c.lapCount + 1, 1, sessLaps);
   c.wantPit = false; c.boost = false; c.offSide = Math.sign(c.d) || 1;
+  const hit = why === 'COLLISION', acc = hit || why === 'ACCIDENT';
   if (why === 'ACCIDENT' && !c.isPlayer && c.v > 15 && (!c.crash || c.crash.done)) {        // an AI crash: it spins off at speed, losing its wing
     c.crash = null; startCrash(c, c.v > 45);
     const a = c.th + (Math.random() < 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.5); c.crash.vx = Math.sin(a) * c.v; c.crash.vz = Math.cos(a) * c.v;
-    throwPart(c, 'wing', c.crash.vx * 0.6, c.crash.vz * 0.6, 3 + Math.random() * 3);
+    c.dmg.fw = 1;
+  }
+  if (hit) {
+    pileT = pileT.filter(t => raceT - t < 6); pileT.push(raceT);
+    if (pileT.length >= 3 && !c.isPlayer) deploySC();
+    for (let e = 0; e < 3; e++) throwPart(c, 'shard', Math.sin(c.th) * c.v * 0.5 + (Math.random() - 0.5) * 10, Math.cos(c.th) * c.v * 0.5 + (Math.random() - 0.5) * 10, 2 + Math.random() * 4);
   }
   if (c.isPlayer) {
     say('dnfMe', [['ENG', why === 'DAMAGE' ? `That's it, ${c.driver.first}. Too much damage, we have to retire the car. Sorry.`
+      : hit ? `${c.driver.first}, are you OK? ... Copy. The car is broken after that contact. Switch it off, we are out of the race.`
       : why === 'ACCIDENT' ? `${c.driver.first}, are you OK? ... Copy. Big impact, that's the end of our race.`
-      : `Stop the car, stop the car. We've lost the ${why.toLowerCase()}. I'm sorry, ${c.driver.first}.`], ['DRV', why === 'ACCIDENT' ? "I'm OK. I lost it, sorry guys." : 'No! Unbelievable.']], { prio: 3, cool: 0 });
-    showMsg(why === 'ACCIDENT' ? 'CRASHED OUT · DNF' : 'RETIRED · DNF', 3.5, true);
+      : `Stop the car, stop the car. We've lost the ${why.toLowerCase()}. I'm sorry, ${c.driver.first}.`], ['DRV', hit ? "I'm OK. We touched and I was just a passenger. Sorry guys." : why === 'ACCIDENT' ? "I'm OK. I lost it, sorry guys." : 'No! Unbelievable.']], { prio: 3, cool: 0 });
+    showMsg(acc ? 'CRASHED OUT · DNF' : 'RETIRED · DNF', 3.5, true);
     setTimeout(() => { if (state === 'race') endSession(); }, 4500);
     return;
   }
   showMsg(`${c.name.toUpperCase()} OUT · ${why}`, 2.4, true);
   const ord = order(), gap = ord.indexOf(c) - ord.indexOf(player);
-  say('dnf' + c.code, [['ENG', why === 'ACCIDENT' ? `${c.name} has crashed out. Debris on track, be careful.` : why === 'DAMAGE' ? `${c.name} retires with damage. One less car to fight.`
+  say('dnf' + c.code, [['ENG', hit ? `${c.name} is out after contact. Car stopped, debris on track, be careful.` : why === 'ACCIDENT' ? `${c.name} has crashed out. Debris on track, be careful.` : why === 'DAMAGE' ? `${c.name} retires with damage. One less car to fight.`
     : `${c.name} is out, ${why.toLowerCase()} failure.${Math.abs(gap) <= 3 ? ' That helps us.' : ''}`]], { prio: 2, cool: 0 });
 }
 // A retired AI car slows (trailing smoke unless it crashed), pulls onto the grass, stops, and is later cleared away.
 function updateRetired(c, dt) {
   if (c.gone) return;
   if (c.crash && !c.crash.done) { crashStep(c, dt); return; }
+  if (c.crash && !c.stopSaid) { c.stopSaid = true; if (c.why === 'COLLISION' && Math.abs(c.d) < HW + KERB) deployVSC('CAR STOPPED ON TRACK'); }
   if (c.crash) { if (raceT - c.dnfT > 14) { c.gone = true; c.mesh.visible = false; } return; }
   const crash = c.why === 'ACCIDENT';
   c.v = Math.max(0, c.v - (crash ? 28 : 8) * dt);
@@ -1682,7 +1760,14 @@ function updateRetired(c, dt) {
 function aiIncident() {
   nextIncident = raceT + 70 + Math.random() * 120;
   const pool = cars.filter(c => !c.isPlayer && !c.pit && !c.finished && !c.dnf && c.dmg.fw < 0.3);
-  // AI cars never hit each other: the only incident is now and then a car going off on its own (a spin into the wall)
+  // now and then two rivals racing each other closely touch, and both are out
+  if (Math.random() < 0.16 && !sc && !vsc) for (const a of pool) {
+    const b = pool.find(o => { const g = relGap(o, a) * DS; return o !== a && g > 0 && g < 14 && Math.abs(o.d - a.d) < 4.5; });
+    if (!b || a.v < 25 || Math.abs(relGap(a, player) * DS) < 45) continue;                                 // (not right in front of the player)
+    const sd = Math.sign(b.d - a.d) || 1; a.dmg.fw = Math.max(a.dmg.fw, 0.9); b.dmg.rw = Math.max(b.dmg.rw, 0.85); a.fwSide = sd;
+    sparksAt(b, 20); spinOut(b, -sd * (4 + Math.random() * 2), a.v > 60 ? 3 : 0); spinOut(a, sd * (3 + Math.random() * 2)); return;
+  }
+  // otherwise the only incident is a car going off on its own (a spin into the wall)
   if (!pool.length || Math.random() < 0.9) return;
   const v = pool[Math.floor(Math.random() * pool.length)]; retire(v, 'ACCIDENT'); const r = Math.random(); if (r < 0.2) redFlag(v.name); else if (r < 0.55) deploySC(); else deployVSC();
 }
@@ -1738,19 +1823,19 @@ function updatePlayer(p, dt, live) {
     if (Math.abs(p.d) > HW + WALL - 4) { const q = Math.sign(p.d) * 2.5 * dt; p.x -= LX[p.ti] * q; p.z -= LZ[p.ti] * q; }
   }
   if (p.yawV) { p.th += p.yawV * dt; p.yawV *= Math.exp(-4 * dt); if (Math.abs(p.yawV) < 0.01) p.yawV = 0; }   // the twist from a hit
-  const A = opts.assist, grip = gripOf(p) * carPerf(p);
+  const A = opts.assist, grip = gripOf(p) * carPerf(p), wl = wingLoss(p, Math.abs(p.v));
   let thr = live && (keys.KeyW || keys.ArrowUp) ? 1 : 0;
   let brkIn = live && (keys.KeyS || keys.ArrowDown || keys.Space) ? 1 : 0;
   let sIn = live ? ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) : 0;
   if (live && wheelIn) sIn = wheelIn;                                  // on-screen steering wheel (analogue)
   if (live && !p.finished) {
-    if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.8 * grip * (0.67 + 0.33 * setupOf().w.aero), 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
+    if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.8 * grip * wl.front * (1 - 0.18 * wl.rear) * (0.67 + 0.33 * setupOf().w.aero), 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
     if (A.steer && p.v > 4) {                                                                            // steering assist: nudge towards the racing line
       const la = idx(p.ti + 3 + p.v / 9), a = clamp(wrapPi(Math.atan2(TX[la], TZ[la]) - p.th) * 2.2 - (p.d - LD[la]) * 0.07, -1, 1);
-      sIn = clamp(sIn * 0.75 + a * (sIn ? 0.45 : 0.9), -1, 1);
+      sIn = clamp(sIn + a * 0.9 * (1 - Math.abs(sIn)), -1, 1);      // your own steering always comes first: full lock is full lock
     }
   }
-  p.steer += (sIn - p.steer) * Math.min(1, (wheelIn ? 16 : sIn ? 7 : 10) * dt);   // the touch wheel answers faster
+  p.steer += (sIn - p.steer) * Math.min(1, (wheelIn ? 22 : sIn * p.steer < 0 ? 13 : sIn ? 8 : 12) * dt);   // the touch wheel answers faster
   p.brk += (brkIn - p.brk) * Math.min(1, (brkIn ? 5 : 14) * dt);       // brake pressure builds over ~0.3 s
   const brk = brkIn;
 
@@ -1784,7 +1869,9 @@ function updatePlayer(p, dt, live) {
   const su = setupOf();
   const mu = (p.onTrack ? latGrip(sp, dirty, su.w.aero) * grip : p.gravel ? 8 : 11) * (p.lock ? 0.35 : 1);
   const latAvail = mu * (brk ? 1 - su.b.turn * Math.max(0.35, p.brk) : 1);
-  p.th += p.steer * (latAvail / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
+  p.th += p.steer * wl.front * (latAvail / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
+  if (wl.rear > 0.05 && p.onTrack) p.th += p.steer * wl.rear * (thr || brk ? 0.3 : 0.16) * dt;                              // no rear wing: the back comes round
+  if (p.dmg.fw >= 0.45 && p.dmg.fw < 0.8 && sp > 15) p.th -= (p.fwSide || 1) * 0.012 * Math.min(1, sp / 60) * dt;            // half a front wing: pulls to the side that still has one
   if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
 
   fx = Math.sin(p.th); fz = Math.cos(p.th);
@@ -1798,13 +1885,14 @@ function updatePlayer(p, dt, live) {
     if (vf > 0.5) vf = Math.max(0, vf - brakeDecel(vf) * setupOf().b.dec * (p.onTrack ? grip : 0.6) * (p.lock ? 0.7 : 1) * (brk ? Math.max(0.35, p.brk) : 1) * dt);
     else if (brk) vf = Math.max(-14, vf - 9 * dt);
   }
-  vf -= dragOf(vf, p.tow, p.drsOpen) * setupOf().w.drag * dt;
+  vf -= dragOf(vf, p.tow, p.drsOpen) * setupOf().w.drag * (1 - 0.14 * p.dmg.rw + 0.05 * p.dmg.fw) * dt;
   if (vf > yCap) vf = Math.max(yCap, vf - 30 * dt);        // automatic braking: yellow flag, VSC speed, no passing
   if (!thr && !brk && Math.abs(vf) < 0.3) vf = 0;
   if (!p.onTrack && sp > 22) vf -= vf * 1.5 * dt;        // grass is slow
   if (p.gravel) vf -= (vf * 0.32 + Math.sign(vf) * 1.5) * dt; // gravel drags: flat out you settle near 90 km/h and can drive back on
   // the tyres pull any sideways slip back in, harder at speed (downforce), so the car goes where it points
-  vl *= Math.exp(-(p.onTrack ? (10 + sp * 0.25) * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin) : p.gravel ? 3 : 4) * dt);
+  vl *= Math.exp(-(p.onTrack ? ((10 + sp * 0.25) * Math.min(1, grip + 0.1) - 7 * Math.min(1, spin)) * (1 - 0.72 * wl.rear) : p.gravel ? 3 : 4) * dt);
+  p.slip = Math.abs(vl);
 
   p.vx = fx * vf + lx * vl; p.vz = fz * vf + lz * vl;
   p.x += p.vx * dt; p.z += p.vz * dt; p.v = vf;
@@ -1840,7 +1928,7 @@ function updatePlayer(p, dt, live) {
         if (vn > 12) say('wall', [['DRV', "I'm in the wall!"]], { prio: 3, cool: 8 });
         if (vn > 24 && !p.dnf && !p.crashed) { crashOut(p, vn); deploySC(); }   // a very hard hit ends the race (or session)
         else {
-          addDamage(p, head > 0.45 ? 'fw' : 'floor', (vn - 5) / 30);
+          addDamage(p, head > 0.45 ? 'fw' : head < -0.45 ? 'rw' : 'floor', (vn - 5) / (head > 0.45 ? 22 : 28), s);
           if (vn > 14 && !p.dnf) {                              // a hard one: bits fly and the car spins back across the track
             for (let e = 0; e < 3; e++) throwPart(p, 'shard', p.vx * 0.6 + (Math.random() - 0.5) * 8, p.vz * 0.6 + (Math.random() - 0.5) * 8, 2 + Math.random() * 4);
             startCrash(p, false, -s * (2.5 + vn * 0.25));
@@ -1901,7 +1989,8 @@ function updateAI(c, dt) {
   }
   const i = idx(c.prog);
   const g = clamp(gripOf(c), 0.5, 1.1);
-  const sLat = c.skill * c.skill * g * 0.98, sBrk = c.skill * g * 0.9;    // the same car model, scaled by skill
+  const bold = c.entry ? ((c.driver.num * 37) % 10) / 10 : 0.5;                        // how hard this driver attacks (always the same)
+  let sLat = c.skill * c.skill * g * 0.98, sBrk = c.skill * g * 0.9;    // the same car model, scaled by skill
   let top = ((VMAX - 3) * (0.9 + 0.1 * c.skill) * (c.drsOpen ? 1.06 : 1) + (c.otm ? 2.5 : 0)) * (c.finished ? 0.45 : 1);
   if (sc) top = Math.min(top, 62);
   if (c.flag === 'yellow') top = Math.min(top, YEL_V);       // yellow flag: slowed automatically (and before it, below)
@@ -1942,6 +2031,8 @@ function updateAI(c, dt) {
     }
     if (gap > -2 && gap < 16 && Math.abs(o.d - c.d) < 2.5) {
       let side = c.d >= o.d ? 1 : -1;
+      if (gap > 5 && Math.abs(o.d - c.d) < 0.8) { const K = KAP[(i + 40) % N]; if (Math.abs(K) > 0.004) side = Math.sign(K); }   // right behind: go for the inside of the next corner
+      if (gap > 2 && !vsc && c.flag !== 'yellow') sBrk = Math.max(sBrk, c.skill * g * (0.92 + 0.07 * bold));                     // and brake a little later
       if (Math.abs(o.d + side * 2.9) > HW - 1.3) side = -side;
       target = o.d + side * 2.9;
       if (gap > 0 && gap < 8.5 && Math.abs(o.d - c.d) < 2.1) vt = Math.min(vt, Math.max(o.v - 1, 6));
@@ -2001,15 +2092,15 @@ function collide(p) {
     if (dv > 4 && p.dmgCool <= 0) {
       p.dmgCool = 1;
       if (side) { addDamage(p, 'floor', Math.min(0.12, (dv - 6) / 60)); addDamage(o, 'floor', Math.min(0.2, (dv - 6) / 40)); }   // rubbing wheels is free
-      else if (sg > 0) { addDamage(p, 'fw', (dv - 6) / 24); addDamage(o, 'rw', (dv - 4) / 24); }
-      else { addDamage(p, 'rw', (dv - 6) / 30); addDamage(o, 'fw', (dv - 4) / 20); }
+      else if (sg > 0) { addDamage(p, 'fw', (dv - 5) / 20, Math.sign(lat)); addDamage(o, 'rw', (dv - 4) / 20); }
+      else { addDamage(p, 'rw', (dv - 6) / 26); addDamage(o, 'fw', (dv - 4) / 20); }
       if (dv > 8) for (let e = 0; e < 3; e++) throwPart(e % 2 ? o : p, 'shard', p.vx * 0.6 + (Math.random() - 0.5) * 9, p.vz * 0.6 + (Math.random() - 0.5) * 9, 2 + Math.random() * 4);
     }
     if (sliding || o.isSC) continue;
     const ours = side || sg > 0;
-    if (dv > 26 && ours && !timed() && !o.dnf) { if (sg > 0 && !side && raceT - p.lastPen > 10) penalise(5, 'CAUSING A COLLISION'); retire(o, 'ACCIDENT'); }
-    else if (!o.dnf && !o.finished && dv > (side ? 8 : 11)) startCrash(o, false, wo * 3);
-    if (!p.dnf && !p.crashed && !caution && dv > (side ? 16 : sg > 0 ? 22 : 18)) startCrash(p, false, wp * 3);
+    if (dv > 26 && ours && !timed() && !o.dnf) { if (sg > 0 && !side && raceT - p.lastPen > 10) penalise(5, 'CAUSING A COLLISION'); spinOut(o, wo * 3, dv * 0.12); }
+    else if (!o.dnf && !o.finished && dv > (side ? 9 : 12)) spinOut(o, wo * 3);
+    if (!p.dnf && !p.crashed && !caution && dv > (side ? 16 : sg > 0 ? 22 : 18)) spinOut(p, wp * 3, dv > 30 ? dv * 0.1 : 0);
   }
 }
 
@@ -2058,6 +2149,9 @@ function initAudio() {
     // turbo whistle and the MGU-K whine
     const tb = actx.createOscillator(), tg = actx.createGain(); tb.type = 'sine'; tg.gain.value = 0; tb.connect(tg).connect(master); tb.start();
     const kw = actx.createOscillator(), kg = actx.createGain(); kw.type = 'triangle'; kg.gain.value = 0; kw.connect(kg).connect(master); kw.start();
+    // tyres and air: squeal when they slide, rumble over the kerbs, wind with speed, and a broken wing scraping the road
+    const loop = (type, f, q) => { const n = noiseSource(actx), b = actx.createBiquadFilter(), g = actx.createGain(); n.playbackRate.value = 0.8 + Math.random() * 0.4; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; n.connect(b).connect(g).connect(master); return { b, g: g.gain }; };
+    eng.skid = loop('bandpass', 1150, 7); eng.skid2 = loop('bandpass', 1900, 5); eng.kerb = loop('lowpass', 130, 2); eng.wind = loop('bandpass', 600, 0.5); eng.scrape = loop('bandpass', 3400, 1.5);
     Object.assign(eng, { nbp, ng, tb, tg, kw, kg, gear: 0, lastThr: 0, pop: 0 });
     // another car passing: its own engine, heard by distance and pitched by the Doppler effect
     const pg = actx.createGain(); pg.gain.value = 1; pg.connect(master);
@@ -2115,6 +2209,14 @@ function updateAudio(rpm, thr) {
   const spd = p ? Math.abs(p.v) : 0;
   eng.tb.frequency.setTargetAtTime(2200 + rpm * 4200, t, 0.08); eng.tg.gain.setTargetAtTime(on ? 0.004 * thr * rpm : 0, t, 0.15);
   eng.kw.frequency.setTargetAtTime(500 + spd * 11, t, 0.05); eng.kg.gain.setTargetAtTime(on && spd > 3 ? 0.0025 + (p.boost ? 0.004 : 0) : 0, t, 0.1);
+  const cr = p && p.crash && !p.crash.done ? p.crash : null, road = p && Math.abs(p.d) < HW + KERB;
+  const sk = !on || !p || !road || spd < 5 ? 0 : cr ? (cr.y > 0.05 ? 0 : 1) : clamp(Math.max(p.lock ? 0.8 : 0, ((p.slip || 0) - 2.2) / 5, Math.abs(p.steer) > 0.92 && spd > 14 ? 0.22 : 0), 0, 1);
+  const dry = 1 - 0.7 * wx.wet;
+  eng.skid.g.setTargetAtTime(sk * 0.16 * dry, t, 0.05); eng.skid2.g.setTargetAtTime(sk * 0.07 * dry, t, 0.05); eng.skid.b.frequency.setTargetAtTime(950 + spd * 5, t, 0.08);
+  const onKerb = on && p && !p.pit && !cr && Math.abs(p.d) > HW - 0.2 && road && spd > 8;
+  eng.kerb.g.setTargetAtTime(onKerb ? 0.5 * (0.6 + 0.4 * Math.sign(Math.sin(t * spd * 2.2))) : 0, t, 0.01);
+  eng.wind.g.setTargetAtTime(on ? 0.05 * (spd / VMAX) ** 2 : 0, t, 0.1); eng.wind.b.frequency.setTargetAtTime(400 + spd * 9, t, 0.1);
+  eng.scrape.g.setTargetAtTime(on && p && spd > 6 && (cr && cr.y <= 0.05 && p.dnf || p.dmg.fw > 0.45) ? 0.05 * Math.min(1, spd / 30) * (0.5 + Math.random() * 0.5) : 0, t, 0.03);
   // gearshifts: the ignition cut makes a short gap on the way up; the way down blips and crackles
   const gear = p && state === 'race' ? Math.floor(clamp(spd / (VMAX + 8), 0, 0.999) * 8) : 0;
   let cut = 1;
@@ -2287,7 +2389,7 @@ function updateHUD(dt) {
   if (!T && p.tl) info.push(`TRACK LIMITS ${Math.min(p.tl, 5)}/5`);
   if (p.pen) info.push(`+${p.pen}s PENALTY`);
   const worst = Object.entries(p.dmg).sort((a, b) => b[1] - a[1])[0];
-  if (worst[1] > 0.15 && !p.pit) info.push(`${PART[worst[0]].toUpperCase()} DAMAGE ${Math.round(worst[1] * 100)}%`);
+  if (worst[1] > 0.15 && !p.pit) info.push(worst[0] !== 'floor' && worst[1] >= 0.45 ? `${PART[worst[0]].toUpperCase()} ${worst[1] >= 0.8 ? 'GONE' : 'BROKEN'} · BOX` : `${PART[worst[0]].toUpperCase()} DAMAGE ${Math.round(worst[1] * 100)}%`);
   $('info').textContent = info.join(' · ');
   const vscTxt = vsc ? (vsc.ending ? 'VSC ENDING' : `VIRTUAL SAFETY CAR · MAX ${Math.round(VSC_V * (opts.units === 1 ? 2.237 : 3.6))} ${opts.units === 1 ? 'MPH' : 'KM/H'}`) : '';
   $('flagBar').textContent = sc ? (sc.ending ? 'SAFETY CAR IN THIS LAP' : sc.unlap ? 'LAPPED CARS MAY OVERTAKE' : 'SAFETY CAR · NO OVERTAKING') : vscTxt || marshalFlag;
@@ -2338,24 +2440,35 @@ addEventListener('keydown', e => {
 // ───────────────────────── touch controls ─────────────────────────
 const touchOn = () => opts.touch === 1 || (opts.touch === 0 && matchMedia('(pointer: coarse)').matches);
 function applyTouch() { $('touch').classList.toggle('hidden', !touchOn()); $('hud').classList.toggle('touch', touchOn()); }
-// On-screen steering wheel: put a thumb anywhere on it and slide sideways; the wheel turns with the thumb, full
-// lock at 25% of the wheel's width either way. (Twisting about the centre was erratic: a thumb near the middle
-// swung it from lock to lock.) A curve keeps the first part of the travel gentle for small corrections at
-// speed. Let go and it springs back to straight.
+// On-screen steering wheel. The whole lower left of the screen is the wheel: put a thumb down anywhere there. Slide it
+// sideways, or hold a grip and turn it like a real wheel (pull the right side down to go right): both steer. Past full
+// lock the starting point follows the thumb, so turning back answers at once. Let go and it springs back to straight.
+// Options → Wheel sets how far the thumb travels to full lock.
 let wheelIn = 0;
 const wLeds = [...document.querySelectorAll('#wheel .wLeds circle')];
 {
-  const W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110;
-  let id = null, x0 = 0, range = 80;
-  const set = k => { k = clamp(k, -1, 1); svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.15; };
-  W.addEventListener('pointerdown', e => {
+  const Z = $('wheelZone'), W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110, TRAVEL = [0.36, 0.27, 0.2];
+  let id = null, x0 = 0, y0 = 0, grip = 0, range = 50;
+  const set = k => { svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.2; };
+  Z.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });      // iOS: no magnifier, scrolling or tap delay
+  Z.addEventListener('pointerdown', e => {
     e.preventDefault(); if (id !== null) return;
-    try { W.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ }
-    id = e.pointerId; x0 = e.clientX; range = Math.max(36, W.getBoundingClientRect().width * 0.25); W.classList.add('held');
+    try { Z.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ }
+    const b = W.getBoundingClientRect(), off = (e.clientX - b.left - b.width / 2) / (b.width / 2);
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; range = Math.max(34, b.width * (TRAVEL[opts.wheel] ?? 0.27)); W.classList.add('held');
+    grip = Math.abs(off) < 1.25 ? clamp(off * 1.8, -1, 1) : 0;                        // which side of the wheel is held
   });
-  W.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); set((e.clientX - x0) / range); } });
+  Z.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    e.preventDefault();
+    const dx = e.clientX - x0, dy = e.clientY - y0, up = clamp((Math.abs(dy) / (Math.abs(dx) + 1) - 1) / 0.8, 0, 1);   // mostly up or down: turning, not sliding
+    const turn = Math.sign(dy) * Math.max(0, Math.abs(dy) - 8) * grip * up;
+    let t = dx + turn;
+    if (Math.abs(t) > range) { x0 += t - Math.sign(t) * range; t = Math.sign(t) * range; }
+    set(t / range);
+  });
   const end = e => { if (e.pointerId !== id) return; id = null; W.classList.remove('held'); set(0); };
-  W.addEventListener('pointerup', end); W.addEventListener('pointercancel', end); W.addEventListener('lostpointercapture', end);
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) Z.addEventListener(n, end);
 }
 for (const b of $('touch').querySelectorAll('button')) {
   const k = b.dataset.key, act = b.dataset.act;
@@ -3124,6 +3237,11 @@ function updateEffects(dt) {
       ground: ad > HW + 6 ? [0.78, 0.68, 0.5] : groundRGB, dist: Math.hypot(c.x - camera.position.x, c.z - camera.position.z) }, dt);
   }
   if (dt > 0 && (state === 'race' || state === 'finished')) for (const c of cars) {
+    if (c.dnf && !c.gone && c.crash && raceT - c.dnfT < 12 && Math.hypot(c.x - camera.position.x, c.z - camera.position.z) < 160) {   // a wreck smokes, and after a hard one it burns for a moment
+      const q = () => Math.random() - 0.5, f0 = Math.sin(c.th), f1 = Math.cos(c.th), y = 0.6 + (c.crash.y || 0);
+      if (Math.random() < dt * 22) fx.emit(false, c.x - f0 * 1.4 + q(), y, c.z - f1 * 1.4 + q(), q() * 1.5, 1.6 + Math.random() * 1.5, q() * 1.5, 2.4, 0.5, 3.6, 0.16, 0.16, 0.17, 0.42, 0.8, -0.5);
+      if (c.lost && raceT - c.dnfT < 6 && Math.random() < dt * 40) fx.emit(true, c.x - f0 * 1.6 + q(), y, c.z - f1 * 1.6 + q(), q(), 1.5 + Math.random() * 1.5, q(), 0.45, 0.7, 0.15, 4, 1.3, 0.25, 0.8, 1, -1);
+    }
     const fl = Math.max(c.dmg.floor, c.dmg.rw), fw = c.dmg.fw;
     if (Math.abs(c.v) < 5 || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 120) continue;
     const f0 = Math.sin(c.th), f1 = Math.cos(c.th);
@@ -3173,7 +3291,7 @@ function onModel(team, done, total) {
   for (const c of swap) if (c.team === team && team.glb) {
     scene.remove(c.mesh);
     const built = buildCar(team, c.driver);
-    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels; c.drv3d = built.driver; c.sw = built.steerWheel;
+    c.mesh = built.group; c.body = built.body; c.wheels = built.wheels; c.wings = built.wings; c.wst = undefined; c.drv3d = built.driver; c.sw = built.steerWheel;
     scene.add(c.mesh); place(c, 0);
   }
   const n = $('modelsNote'); n.textContent = `Loading car models ${done}/${total}`; n.classList.toggle('hidden', done >= total);
@@ -3197,4 +3315,4 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { step: dt => step(dt), startWeekend, startCrash, crashOut, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { step: dt => step(dt), startWeekend, startCrash, crashOut, spinOut, place, get wheelIn() { return wheelIn; }, startReplay, endReplay, aiIncident, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

@@ -136,7 +136,7 @@ export async function loadTeamModels(onLoaded = () => {}, first = null, extra = 
   const worker = async () => {
     for (let t; (t = todo.shift());) {
       globalThis.boot?.(`loading car model ${t.id}`);
-      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); splitWheels(t.glb, t); findNumberArt(t); if (lite) slim(t.glb, t === first ? tex[0] : tex[1]); } catch (e) { console.warn('Could not load', t.model, e); }
+      try { t.glb = normalise((await loader.loadAsync(t.model)).scene, t); splitWheels(t.glb, t); if (t.id !== 'sc') splitWings(t.glb); findNumberArt(t); if (lite) slim(t.glb, t === first ? tex[0] : tex[1]); } catch (e) { console.warn('Could not load', t.model, e); }
       onLoaded(t, ++done, total);
     }
   };
@@ -164,6 +164,55 @@ function slim(obj, max) {
     if (!g.boundingBox) g.computeBoundingBox();
     for (const a of [...Object.values(g.attributes), g.index]) if (a && a.onUpload && !a.isInterleavedBufferAttribute) a.onUpload(free);
   });
+}
+const share = (g, list, n) => {                                // same vertex data, its own triangles
+  const ng = new THREE.BufferGeometry();
+  for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
+  ng.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(list), 1));
+  return ng;
+};
+// The wings become parts of their own too, so they can bend and break off: the two halves of the front wing (the nose
+// stays on the car) and the rear wing. They are found by where they sit: ahead of the front tyres, and high up behind
+// the rear axle. Each part is a group at its own centre, tagged userData.wing; +x is the car's left.
+const WINGS = ['fwL', 'fwR', 'rw'];
+const wingAt = { fwL: [0.5, 0.12, 2.5], fwR: [-0.5, 0.12, 2.5], rw: [0, 0.85, -2.45] };
+function wingOf(x, y, z, zf, zr) {
+  if (z > zf && y < 0.6 && (Math.abs(x) > 0.2 || y < 0.12)) return x >= 0 ? 0 : 1;
+  return z < zr && y > 0.6 ? 2 : -1;
+}
+// Until something breaks a car is drawn whole (cutOf: whole geometry → the same without wings), so intact cars cost nothing extra.
+const cutOf = new WeakMap();
+function splitWings(car) {
+  car.updateMatrixWorld(true);
+  const meshes = [], cz = []; let zf = 2.13, zr = -2.1;
+  const walk = n => { if (n.userData.wheel) { cz.push([n.position.z, n.position.y]); return; } if (n.isMesh && n.visible && n.geometry.attributes.position) meshes.push(n); n.children.forEach(walk); };
+  walk(car);
+  for (const [z, r] of cz) if (z > 0) zf = z + r + 0.02; else zr = z - 0.25;
+  const groups = WINGS.map(k => { const g = new THREE.Group(); g.position.set(...wingAt[k]); g.userData.wing = k; g.visible = false; car.add(g); return g; });
+  car.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const m of meshes) {
+    const g = m.geometry, P = g.attributes.position, n = P.count, ix = g.index ? g.index.array : null, tris = ix ? ix.length : n, keep = [], out = [[], [], []];
+    if (Array.isArray(m.material)) continue;
+    for (let t = 0; t < tris; t += 3) {
+      const i = ix ? ix[t] : t, j = ix ? ix[t + 1] : t + 1, k = ix ? ix[t + 2] : t + 2;
+      a.fromBufferAttribute(P, i).add(b.fromBufferAttribute(P, j)).add(c.fromBufferAttribute(P, k)).multiplyScalar(1 / 3).applyMatrix4(m.matrixWorld);
+      const w = wingOf(a.x, a.y, a.z, zf, zr); (w < 0 ? keep : out[w]).push(i, j, k);
+    }
+    if (keep.length === tris) continue;
+    const cut = share(g, keep, n); cut.boundingSphere = (g.computeBoundingSphere(), g.boundingSphere); cutOf.set(g, cut);
+    out.forEach((list, k) => {
+      if (!list.length) return;
+      const wm = new THREE.Mesh(share(g, list, n), m.material); wm.castShadow = true; wm.matrixAutoUpdate = false;
+      wm.matrix.copy(inv.copy(groups[k].matrixWorld).invert().multiply(m.matrixWorld)); groups[k].add(wm);
+    });
+  }
+}
+function findWings(model) {
+  const w = {}, whole = [];
+  model.traverse(n => { if (n.userData.wing) w[n.userData.wing] = n; else if (n.isMesh && cutOf.has(n.geometry)) whole.push([n, n.geometry, cutOf.get(n.geometry)]); });
+  w.split = on => { for (const [m, g, cut] of whole) { m.geometry = on ? cut : g; m.visible = !on || cut.index.count > 0; } return on; };   // false: the wings are part of the body
+  return w;
 }
 const OWN_WHEEL = /(^|_)sw_|steeringwheel|steering_wheel/i;   // the models' own steering wheel parts
 // The downloaded models have all four wheels merged into shared meshes (some are one mesh for the whole car), so
@@ -208,12 +257,6 @@ function splitWheels(car, cfg) {
   });
   const inv = new THREE.Matrix4();
   car.updateMatrixWorld(true);
-  const share = (g, list, n) => {                              // same vertex data, its own triangles
-    const ng = new THREE.BufferGeometry();
-    for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
-    ng.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(list), 1));
-    return ng;
-  };
   for (const m of meshes) {
     const g = m.geometry, P = g.attributes.position, n = P.count, which = new Int8Array(n);
     for (let i = 0; i < n; i++) {
@@ -352,17 +395,18 @@ function teamAssets(team) {
   add(L, new THREE.BoxGeometry(0.96, 0.03, 0.5), CARBON, mul(move(0, 0.2, -2.13), M().makeRotationX(0.3)));
   for (const x of [-0.3, 0, 0.3]) plate(L, CARBON, [[-1.9, 0.09], [-1.9, 0.16], [-2.36, 0.3], [-2.36, 0.09]], x, 0.012);
 
-  // front wing
-  wing(L, S, 1.9, 0.3, 0.03, 0, 0.085, 2.8, 0.06);
-  wing(L, A, 1.86, 0.21, 0.022, 0, 0.14, 2.6, 0.3);
-  wing(L, P, 1.82, 0.17, 0.02, 0, 0.21, 2.46, 0.52);
-  for (const sd of [1, -1]) plate(L, S, [[2.8, 0.06], [2.8, 0.17], [2.34, 0.33], [2.24, 0.33], [2.24, 0.06]], sd * 0.955, 0.016);
-
-  // rear wing, beam wing, pylon
-  wing(L, S, 1.02, 0.34, 0.035, 0, 0.87, -2.36, 0.22);
-  wing(L, P, 1.02, 0.2, 0.022, 0, 0.985, -2.61, 0.62);
-  wing(L, CARBON, 0.98, 0.17, 0.02, 0, 0.45, -2.4, 0.3);
-  for (const sd of [1, -1]) plate(L, P, [[-2.26, 0.4], [-2.26, 1.06], [-2.8, 1.09], [-2.8, 0.62], [-2.62, 0.4]], sd * 0.518, 0.016);
+  // front wing (two halves) and rear wing: parts of their own, so they can break off
+  const FL = [], FR = [], RW = [];
+  for (const [list, sd] of [[FL, 1], [FR, -1]]) {
+    wing(list, S, 0.95, 0.3, 0.03, sd * 0.475, 0.085, 2.8, 0.06);
+    wing(list, A, 0.93, 0.21, 0.022, sd * 0.465, 0.14, 2.6, 0.3);
+    wing(list, P, 0.91, 0.17, 0.02, sd * 0.455, 0.21, 2.46, 0.52);
+    plate(list, S, [[2.8, 0.06], [2.8, 0.17], [2.34, 0.33], [2.24, 0.33], [2.24, 0.06]], sd * 0.955, 0.016);
+  }
+  wing(RW, S, 1.02, 0.34, 0.035, 0, 0.87, -2.36, 0.22);
+  wing(RW, P, 1.02, 0.2, 0.022, 0, 0.985, -2.61, 0.62);
+  wing(L, CARBON, 0.98, 0.17, 0.02, 0, 0.45, -2.4, 0.3);                                                   // beam wing
+  for (const sd of [1, -1]) plate(RW, P, [[-2.26, 0.4], [-2.26, 1.06], [-2.8, 1.09], [-2.8, 0.62], [-2.62, 0.4]], sd * 0.518, 0.016);
   plate(L, CARBON, [[-2.2, 0.38], [-2.34, 0.38], [-2.6, 0.9], [-2.46, 0.9]], 0, 0.035);
   plate(L, P, [[-0.75, 0.9], [-2.2, 0.86], [-2.25, 0.5], [-1.2, 0.7]], 0, 0.012);                          // shark fin
   add(L, new THREE.BoxGeometry(0.07, 0.11, 0.03), '#ff1010', move(0, 0.36, -2.38));                        // rain light
@@ -387,7 +431,8 @@ function teamAssets(team) {
   }
 
   const ink = c => lum(c) > 0.35 ? '#111111' : '#ffffff';
-  const a = { body: mergeGeometries(L), front: wheelGeometry(0.165, A), rear: wheelGeometry(0.21, A),
+  const part = (list, k) => { const g = mergeGeometries(list); g.translate(...wingAt[k].map(v => -v)); return g; };
+  const a = { body: mergeGeometries(L), wings: { fwL: part(FL, 'fwL'), fwR: part(FR, 'fwR'), rw: part(RW, 'rw') }, front: wheelGeometry(0.165, A), rear: wheelGeometry(0.21, A),
     num: label(String(team.num), ink(P), 128, 128), name: label(team.name.toUpperCase(), ink(P), 512, 128) };
   cache.set(team.id, a);
   return a;
@@ -448,11 +493,13 @@ export function buildCar(team, driver = null) {
     const wheels = [];
     model.traverse(n => { const w = n.userData.wheel; if (w) wheels.push({ pivot: n, mesh: n.children[0], front: w.front }); });
     const drv = seatDriver(body, team, driver, team.seat || BUILT_IN_HEAD);
-    return { group, body, wheels, driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
+    return { group, body, wheels, wings: findWings(model), driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
   }
   const a = teamAssets(team), group = new THREE.Group(), body = new THREE.Group();
   group.add(body);
   const shell = new THREE.Mesh(a.body, paint); shell.castShadow = true; body.add(shell);
+  const wings = {};
+  for (const k of WINGS) { const g = wings[k] = new THREE.Group(), m = new THREE.Mesh(a.wings[k], paint); m.castShadow = true; g.add(m); g.position.set(...wingAt[k]); body.add(g); }
   const numMat = driver?.num != null && driver.num !== team.num ? builtInNum(team, driver.num) : a.num;
   const drv = seatDriver(body, team, driver, BUILT_IN_HEAD);
 
@@ -460,7 +507,7 @@ export function buildCar(team, driver = null) {
   num.rotation.set(-Math.PI / 2 + 0.2, 0, Math.PI); num.position.set(0, 0.552, 1.45); body.add(num);
   for (const sd of [1, -1]) {
     const n = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.125), a.name);
-    n.rotation.y = sd * Math.PI / 2; n.position.set(sd * 0.53, 0.86, -2.53); body.add(n);
+    n.rotation.y = sd * Math.PI / 2; n.position.set(sd * 0.53, 0.86 - wingAt.rw[1], -2.53 - wingAt.rw[2]); wings.rw.add(n);
     const n2 = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), numMat);
     n2.rotation.y = sd * Math.PI / 2; n2.position.set(sd * 0.01, 0.74, -1.75); body.add(n2);
   }
@@ -471,6 +518,6 @@ export function buildCar(team, driver = null) {
     const mesh = new THREE.Mesh(geo, rubber); mesh.castShadow = true;
     pivot.add(mesh); group.add(pivot); wheels.push({ pivot, mesh, front: z > 0 });
   }
-  return { group, body, wheels, driver: drv, steerWheel: drv && mountWheel(body, BUILT_IN_HEAD) };
+  return { group, body, wheels, wings, driver: drv, steerWheel: drv && mountWheel(body, BUILT_IN_HEAD) };
 }
 export const WHEEL_RADIUS = TYRE_R;

@@ -14,6 +14,7 @@ Choices are remembered between visits.
 
 ## Controls
 On phones and tablets on-screen steering, pedals, boost, pit, camera and pause buttons appear (Options → Touch controls: Auto / On / Off).
+Touch steering: put a thumb anywhere in the lower left and slide sideways, or hold a grip and turn it like a real wheel. Options → Touch wheel: Smooth / Normal / Quick.
 W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format
@@ -42,7 +43,8 @@ Weekends and championships are saved at the start and end of every session (up t
 - In the race: a live delta to your best lap, an orange glow on the edge of the screen when a car is alongside or right behind, reaction time off the line, and a jump start (a fresh press of the gas after all five lights are on) is a 5 s penalty. Phones vibrate on kerbs, hits and lights out (Android only; iPhone browsers do not allow it).
 - Replay: the last 40 s of every session from trackside TV cameras or behind your car (WATCH REPLAY on the results screen).
 - Race summary: fastest lap, driver of the day, your places gained and your start reaction. Win the championship for fireworks and a radio call.
-- Crashes: contact is shared between both cars by closing speed and where they touch: a push, a twist, sparks, flying bodywork, and a spin if it is hard enough. Spun cars turn round and rejoin; a sliding car can collect others. The barriers bounce you back, and a very hard hit rolls the car, tears off wheels and ends the race. The outside cameras follow the direction of travel, so you see the spin.
+- Crashes: contact is shared between both cars by closing speed and where they touch: a push, a twist, sparks, flying bodywork, and a spin if it is hard enough. In a race, a car that touches another car and spins is out (DNF · COLLISION), you included; a spin on your own or off the wall can still be driven away from, and in practice and qualifying every spin can. A sliding car collects others, three cars out together bring the safety car, and a wreck smokes, leans on broken suspension or loses wheels. The end that meets the barrier is the end that breaks. A very hard hit rolls the car and ends the race.
+- Broken wings: the wing that breaks is the car's own. Light damage bends it, past 45% half the front wing snaps off (the side that was hit) or the rear wing hangs loose, past 80% it is gone, and the pieces lie on the road. No front wing: the car will not turn in (understeer). No rear wing: the back slides out (oversteer) and it is a little faster on the straights. A pit stop fits a new one.
 - Car details: flashing rear light (braking, rain, pit limiter), glowing front brake discs, exhaust flames, wheelspin smoke at the start, tyre marks from lock-ups and spins, and the body dives under braking and squats under power.
 - Engine sound: modelled on a V6 turbo hybrid (firing orders, two exhaust banks, turbo whistle, electric motor whine, upshift cuts, overrun pops), plus the cars around you with the Doppler effect, and impact sounds. Sound and the radio voice stop as soon as the game is closed or switched away from.
 - Between sessions your car waits in its pit box in front of the team garage.
