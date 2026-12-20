@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=36">
+<link rel="stylesheet" href="./src/style.css?v=37">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -49,6 +49,7 @@
       <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>5, 10 or 20 rounds · points carry over</small></button>
       <button class="tile" data-mode="3"><b>CAREER</b><small>Beat your teammate · earn offers from bigger teams</small></button>
       <button class="tile" data-mode="4"><b>WATCH A RACE</b><small>Sit back · TV cameras · follow any driver</small></button>
+      <button class="tile hidden" id="duelBtn"><b>ONLINE DUEL</b><small>You against a friend, each on your own phone</small></button>
       <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, name and number</small></button>
       <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
@@ -78,6 +79,21 @@
     <label>PATTERN</label><div id="myPat" class="seg"></div>
     <div class="myName"><div><label for="myFirst">FIRST NAME</label><input id="myFirst" maxlength="12" autocomplete="off"></div><div><label for="myLast">LAST NAME</label><input id="myLast" maxlength="12" autocomplete="off"></div><div><label for="myNum">NUMBER</label><input id="myNum" inputmode="numeric" maxlength="2" autocomplete="off"></div></div>
   </div></section>
+
+  <section id="scrDuel" class="mscr hidden">
+    <p id="duNote"></p>
+    <div id="duIn" class="setGrid">
+      <div class="setBox"><h4>NEW DUEL</h4><button id="duCreate" class="go">CREATE A ROOM</button><p>You get a four-letter code to send to a friend.</p></div>
+      <div class="setBox"><h4>JOIN A FRIEND</h4><div class="duRow"><input id="duInput" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Duel code"><button id="duJoin" class="go">JOIN</button></div><p>Type the code from your friend's screen.</p></div>
+      <div class="setBox"><h4>YOUR CAR</h4><div class="duRow"><button class="duCarP" aria-label="Previous team">‹</button><b class="duMe"></b><button class="duCarN" aria-label="Next team">›</button></div></div>
+    </div>
+    <div id="duRoom" class="setGrid hidden">
+      <div class="setBox"><h4>ROOM CODE</h4><div class="duRow"><b id="duCode"></b><button id="duShare" class="ghost">SHARE LINK</button></div><p id="duWait"></p></div>
+      <div class="setBox"><h4>DRIVERS</h4><div class="duRow"><button class="duCarP" aria-label="Previous team">‹</button><b class="duMe"></b><button class="duCarN" aria-label="Next team">›</button></div><div class="duRow"><b id="duMate"></b></div></div>
+      <div class="setBox"><h4>CIRCUIT</h4><div class="duRow"><button id="duPrev" aria-label="Previous circuit">‹</button><b id="duTrack"></b><button id="duNext" aria-label="Next circuit">›</button></div></div>
+      <div class="setBox"><h4>RACE</h4><div id="duLaps" class="seg"></div><div id="duWx" class="seg" style="margin-top:8px"></div></div>
+    </div>
+  </section>
 
   <section id="scrTrack" class="mscr hidden"><div id="trackCards" class="cards"></div></section>
 
@@ -212,7 +228,7 @@
   </div>
 </div>
 <div id="pause" class="screen hidden">
-  <div class="brand small">PAUSED</div>
+  <div class="brand small" id="pauseT">PAUSED</div>
   <div class="panel narrow">
     <button id="resumeBtn" class="go">RESUME</button>
     <div class="pauseCam"><small>CAMERA</small><div id="pauseCams" class="seg"></div></div>
@@ -255,7 +271,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=75"></script>
+<script type="module" src="./src/main.js?v=76"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

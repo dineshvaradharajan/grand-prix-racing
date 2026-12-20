@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gp-duel",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "DuelRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DuelRoom"] }]
+}

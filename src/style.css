@@ -566,3 +566,15 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 @media (max-height: 520px) { #scrMy { padding-top: 64px; padding-bottom: 70px; } .myPanel { margin: 0; padding: 10px 14px; } .myPanel label { margin: 7px 0 4px; }
   .tile { min-height: 66px !important; padding: 10px 14px !important; } .tiles { gap: 8px; } .tile b { font-size: 16px !important; } .tile small { font-size: 11px; } #scrMain { padding: 4vh 24px 3vh; }
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } #watchBar { bottom: 14px; } #lrBtns button { width: 88px; height: 104px; } }
+
+/* online duel */
+#duNote { margin: 0 0 10px; min-height: 18px; font-weight: 700; color: #ffd23c; text-align: center; }
+.duRow { display: flex; align-items: center; gap: 8px; }
+.duRow + .duRow { margin-top: 8px; }
+.duRow b { flex: 1; min-width: 0; text-align: center; font-size: 16px; padding: 9px 8px; background: rgba(255, 255, 255, .06); border-left: 4px solid transparent; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duRow button { min-width: 44px; min-height: 44px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255, 255, 255, .1); font-weight: 800; font-size: 18px; cursor: pointer; }
+.duRow button.go, #duCreate { background: var(--red); border: 0; padding: 0 20px; min-height: 44px; font-size: 16px; }
+#duShare { font-size: 13px; padding: 0 12px; margin: 0; width: auto; }
+#duCode { font-size: 30px !important; letter-spacing: .25em; padding: 2px 8px !important; user-select: text; -webkit-user-select: text; }
+#duInput { flex: 1; min-width: 0; height: 44px; box-sizing: border-box; font: inherit; font-size: 22px; font-weight: 800; letter-spacing: .25em; text-align: center; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); border-radius: 5px; user-select: text; -webkit-user-select: text; }
+#scrDuel button:disabled, #nextBtn:disabled { opacity: .4; cursor: default; }

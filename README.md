@@ -85,3 +85,11 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 - Cadillac: "2026 Cadillac MAC-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-cadillac-mac-26-95bcd37aa7c649779efc33b90b6c023e
 - Haas: "2026 Haas VF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-haas-vf-26-1f41e03886724bc6acd16c92402989bc
 - Audi: "2026 Audi R26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-audi-r26-32bf228264b047669b100b0f1b8769ac
+
+## Online duel
+Two players, one race, each on their own phone. One opens a room and sends the four-letter code or the link, the other joins.
+Each phone drives its own car and sends its position 15 times a second through a small relay in `server/` (a Cloudflare Worker with one Durable Object per room; nothing is stored). Both run on one clock, so the lights go out together. There are no rivals, flags or safety cars in a duel, and it cannot be paused.
+
+- Test locally: `cd server && npm install && npm run dev`, then open the game with `?duelserver=ws://localhost:8871`.
+- Put it online: `cd server && npm run deploy`, then set `LIVE` in `src/net.js` to the `wss://` address it prints. While `LIVE` is empty the duel is hidden from the menu.
+- If the game moves to another address, add it to `ORIGINS` in `server/src/index.js`.

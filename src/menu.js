@@ -182,6 +182,39 @@ export function initMenu(api) {
   $('myLast').onchange = e => { opts.my.last = clean(e.target.value, 'Name'); opts.my.on = true; redo(); };
   $('myNum').onchange = e => { opts.my.num = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 7)); opts.my.on = true; redo(); };
 
+  // Online duel: open a room or join one with its code, then wait in the room until the host starts
+  let duelNote = '';
+  function renderDuel() {
+    const A = api.duel, d = A.d, net = d?.net, host = !!net?.host;
+    $('duIn').classList.toggle('hidden', !!net); $('duRoom').classList.toggle('hidden', !net);
+    $('duNote').textContent = d?.note || duelNote;
+    const t = TEAMS[opts.team], me = opts.my.on ? opts.my : DRIVERS[t.id][opts.driver | 0];
+    for (const el of document.querySelectorAll('.duMe')) { el.textContent = `${me.first} ${me.last} · ${opts.my.on ? 'My car' : t.name}`; el.style.borderColor = opts.my.on ? opts.my.c1 : t.chip; }
+    $('nextBtn').classList.toggle('hidden', !host); $('nextBtn').textContent = 'START DUEL'; $('nextBtn').disabled = !(d?.mate && d.mateLobby);
+    if (!net) return;
+    $('duCode').textContent = host && !net.joined ? '····' : net.code; $('duShare').disabled = !net.joined;
+    const m = d.mate; $('duMate').textContent = m ? `${m.driver.first} ${m.driver.last} · ${m.own ? 'Own car' : m.team.name}` : 'Waiting for the other driver…'; $('duMate').style.borderColor = m ? (m.own ? m.own.c1 : m.team.chip) : '#666';
+    $('duWait').textContent = !net.joined ? 'Connecting…' : !m ? 'Send the code or the link to a friend.' : !d.mateLobby ? 'The other driver is still looking at the results.' : host ? 'Ready. You can start.' : 'The host starts the race.';
+    const s = d.setup; $('duTrack').textContent = TRACKS[s.track].name; $('duPrev').disabled = $('duNext').disabled = !host;
+    const pick = (el, items, vals, k) => { seg(el, items, () => vals.indexOf(s[k]), i => { if (host) A.set(k, vals[i]); }); $(el).querySelectorAll('button').forEach(b => { b.disabled = !host; }); };
+    pick('duLaps', ['3 laps', '5 laps', '10 laps'], [3, 5, 10], 'laps'); pick('duWx', ['Dry', 'Wet'], [0, 2], 'wx');
+  }
+  if (api.duel) {
+    const A = api.duel, join = () => { const c = A.cleanCode($('duInput').value); $('duInput').blur(); if (c.length < 4) { duelNote = 'The code has four letters.'; renderDuel(); } else { duelNote = ''; A.open(c); } };
+    $('duelBtn').classList.remove('hidden'); $('duelBtn').onclick = () => { duelNote = ''; step = 'duel'; render(); };
+    $('duCreate').onclick = () => { duelNote = ''; A.open(null); }; $('duJoin').onclick = join;
+    $('duInput').oninput = e => { e.target.value = A.cleanCode(e.target.value); }; $('duInput').onkeydown = e => { if (e.key === 'Enter') join(); };
+    const tr = k => () => { if (A.d) A.set('track', (A.d.setup.track + k + TRACKS.length) % TRACKS.length); render(); };
+    $('duPrev').onclick = tr(-1); $('duNext').onclick = tr(1);
+    const car = k => () => { opts.my.on = false; pickTeam(opts.team + k); if (A.d) A.hi(); render(); };
+    document.querySelectorAll('.duCarP').forEach(b => { b.onclick = car(-1); }); document.querySelectorAll('.duCarN').forEach(b => { b.onclick = car(1); });
+    $('duShare').onclick = async () => {
+      const url = A.link(), say = t => { $('duShare').textContent = t; setTimeout(() => { $('duShare').textContent = 'SHARE LINK'; }, 2000); };
+      try { if (navigator.share) await navigator.share({ title: 'Grand Prix Racing duel', text: `Race me! Code ${A.d.net.code}`, url }); else { await navigator.clipboard.writeText(url); say('LINK COPIED'); } }
+      catch (e) { if (e.name !== 'AbortError') say(`CODE ${A.d?.net?.code || ''}`); }
+    };
+  }
+
   function renderSummary() {
     const t = TEAMS[opts.team], d = opts.my.on ? opts.my : DRIVERS[t.id][opts.driver | 0], bits = [`${d.first[0]}. ${d.last} · ${t.name}`, TRACKS[opts.track].name];
     if (step >= 2) bits.push(opts.laps ? `${opts.laps} laps` : `Full distance (${lapsOf(0)} laps)`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
@@ -192,6 +225,7 @@ export function initMenu(api) {
     const setup = typeof step === 'number' && step >= 0;
     $('scrMain').classList.toggle('hidden', step !== -1);
     $('scrOptions').classList.toggle('hidden', step !== 'opt');
+    $('scrDuel').classList.toggle('hidden', step !== 'duel'); $('nextBtn').classList.remove('hidden'); $('nextBtn').disabled = false;
     $('scrMy').classList.toggle('hidden', step !== 'my');
     STEPS.forEach((s, i) => $(s.id).classList.toggle('hidden', step !== i));
     $('mHead').classList.toggle('hidden', step === -1);
@@ -199,6 +233,7 @@ export function initMenu(api) {
     $('menu').classList.toggle('dim', step !== -1 && step !== 0 && step !== 'my');
     api.setSide(step === 'my');
     api.setDim(step !== -1 && step !== 0 && step !== 'my');
+    if (step === 'duel') { $('mMode').textContent = 'ONLINE'; $('mStep').textContent = 'DUEL'; $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; renderDuel(); return; }
     if (step === 'my') { $('mMode').textContent = 'YOUR DESIGN'; $('mStep').textContent = 'MY CAR'; $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; $('nextBtn').textContent = 'DONE'; renderMy(); return; }
     if (step === 'opt') {
       $('mMode').textContent = 'SETTINGS'; $('mStep').textContent = 'OPTIONS';
@@ -216,6 +251,7 @@ export function initMenu(api) {
   }
 
   function go(d) {
+    if (step === 'duel') { if (d > 0) { if (!$('nextBtn').disabled && !$('nextBtn').classList.contains('hidden')) api.duel.start(); return; } duelNote = ''; if (api.duel.d) api.duel.leave(); else step = -1; render(); return; }
     if (step === 'opt' || step === 'my') { document.activeElement?.blur?.(); step = -1; render(); return; }
     const n = step + d;
     if (n < 0) step = -1;
@@ -243,6 +279,10 @@ export function initMenu(api) {
   });
 
   return {
+    // the duel page: redraw it, or (show) go to it, with a message and a code to join
+    duel(show, note, code) {
+      if (show) { step = 'duel'; duelNote = note || ''; if (code) $('duInput').value = code; render(); } else if (step === 'duel') render();
+    },
     open() {
       // a track saved from an earlier visit may differ from the one built at load
       step = -1; render();

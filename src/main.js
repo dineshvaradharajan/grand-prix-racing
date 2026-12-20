@@ -3,12 +3,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=21';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=15';
+import { initMenu } from './menu.js?v=16';
 import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
 import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=2';
+import { connect, cleanCode, DUEL_SERVER } from './net.js?v=1';
 import { makeTrackside } from './trackside.js?v=11';
 
 // ───────────────────────── config ─────────────────────────
@@ -604,6 +605,7 @@ let menuDim = false;
 let state = 'loading', raceT = 0, cdT = 0, goAt = 0, camMode = 0, camTh = 0, menuT = 0;
 let paused = false, muted = !opts.sound;
 camMode = clamp(opts.cam | 0, 0, CAMS.length - 1);
+let duel = null;                                  // the online duel, see below
 let wk = null, sess = 'race', sessLaps = 3, sessDur = 0, flag = false;
 // Qualifying is a knockout, like F1: Q1 with everyone (slowest 6 out), Q2 with 16 (slowest 6 out), Q3 with the
 // top 10 for pole. Times reset each part. sessDur is the end time of the current part.
@@ -617,7 +619,7 @@ const VSC_V = 50;
 const YEL_V = 55;                                  // yellow flag zone: every car held to ~200 km/h
 // Every car slows for a yellow flag on its own: braking starts in time to be at YEL_V when the zone begins.
 function yellowCap(c) {
-  if (state !== 'race' || c.finished) return Infinity;
+  if (state !== 'race' || c.finished || duel) return Infinity;
   let cap = vsc ? VSC_V : Infinity;
   if (c.isPlayer && (sc || vsc || c.flag === 'yellow')) {                // no passing: hold behind the car in front
     for (const o of cars) {
@@ -652,12 +654,12 @@ function buildGrid(kind = 'menu') {
   if (sc) { scene.remove(sc.car.mesh); sc = null; }
   cars = [];
   const me = myEntry(), menu = kind === 'menu' || !wk;
-  const lineup = menu ? [...ENTRIES.filter(e => e !== me), me] : wk.grid;
+  const lineup = !menu && duel ? wk.grid : menu ? [...ENTRIES.filter(e => e !== me), me] : wk.grid;
   const spread = !menu && !!SESS[kind].timed;
   let ai = 0;
   lineup.forEach((e, slot) => {
     const isP = e === me, t = e.team;
-    let prog = gridProg(slot), lane = gridLane(slot);
+    let prog = gridProg(duel && !menu ? 0 : slot), lane = gridLane(slot);          // a duel starts side by side
     if (spread) { if (isP) { prog = -3; lane = 0; } else { ai++; prog = -3 - ai * N / NCARS; lane = ai % 2 ? 2 : -2; } }
     const skill = isP ? 1 : (menu ? 0.9 : wk.skill[e.id]) * (spread ? 1 + (Math.random() - 0.5) * 0.016 : 1);
     const c = newCar(t, prog, lane, isP, skill, e);
@@ -669,13 +671,14 @@ function buildGrid(kind = 'menu') {
   if (menu) { if (myBox) { scene.remove(myBox); myBox = null; } } else buildMyBox(me.team);
 }
 function newCar(team, prog, lane, isPlayer, skill, entry = null) {
-  const drv = driverOf(team, entry ? entry.k : 0), own = isPlayer && opts.my.on ? opts.my : null, built = buildCar(team, team.id === 'sc' ? null : drv, own);
+  const drv = entry?.driver || driverOf(team, entry ? entry.k : 0), own = entry?.net ? entry.own : isPlayer && opts.my.on ? opts.my : null, built = buildCar(team, team.id === 'sc' ? null : drv, own);
   const c = { entry, name: shortName(drv), driver: drv, code: drv.code, team, isPlayer, dmg: { fw: 0, rw: 0, floor: 0 }, dmgCool: 0, skill, mesh: built.group, body: built.body, wheels: built.wheels, wings: built.wings, drv3d: built.driver, sw: built.steerWheel, css: own ? own.c1 : team.chip, own,
     prog, d: lane, lane: lane * 0.5, v: 0, x: 0, z: 0, th: 0, vx: 0, vz: 0, steer: 0, steerVis: 0,
     ti: 0, sPrev: 0, finished: false, finishT: 0, ers: 1, boost: false, onTrack: true, roll: 0,
     lapCount: Math.floor(prog / N), lapT: 0, last: 0, best: 0, valid: true,
     tyre: { comp: 1, wear: 0 }, pit: null, wantPit: false, pitReq: -1, stops: 0, pen: 0, lastPen: -9, tl: 0, tlCool: 0, brk: 0, lock: false, tow: 0,
     sRel: relS(prog), boxWarned: false, dnf: false, why: '', gone: false, failAt: Infinity, crashed: false, gravel: false };
+  if (entry?.net) { c.net = { m: null, w: 0 }; duel.opp = c; }
   trackPos(c.prog, c.d, c);
   c.ti = idx(c.prog); c.sPrev = ((c.prog % N) + N) % N;
   scene.add(c.mesh); place(c, 0);
@@ -983,7 +986,7 @@ function penalise(sec, why, c = player) {
 // ───────────────────────── damage ─────────────────────────
 // Front wing, rear wing and floor, 0–1 each. Damage costs grip (see gripOf); wings are replaced at a pit stop, the floor is not.
 function addDamage(c, part, amt, side = 0) {               // side: which half of the front wing took it (+1 left)
-  if (amt <= 0.02 || c.isSC || c.dnf || state !== 'race') return;
+  if (amt <= 0.02 || c.isSC || c.net || c.dnf || state !== 'race') return;
   const before = c.dmg[part], after = Math.min(1, before + amt);
   if (part === 'fw' && before < 0.45) c.fwSide = side || c.fwSide || (Math.random() < 0.5 ? 1 : -1);
   c.dmg[part] = after;
@@ -1214,7 +1217,7 @@ function inPitEntry(c) {
 }
 // Should an AI car stop this time round? Worn tyres, or the wrong tyres for the conditions.
 // Two different dry compounds in a dry race, unless wets were used. Applies in the race (not the sprint), 5+ laps.
-const twoCompRule = () => sess === 'race' && !timed() && sessLaps >= 5;
+const twoCompRule = () => !duel && sess === 'race' && !timed() && sessLaps >= 5;
 const usedDry = c => { const u = c.used || new Set(); return [0, 1, 2].filter(k => u.has(k)).length; };
 const needsSecond = c => twoCompRule() && !(c.used && c.used.has(3)) && usedDry(c) < 2;
 function aiPitChoice(c) {
@@ -1265,7 +1268,7 @@ function wearTyres(c, dt) {
 
 // ───────────────────────── safety car ─────────────────────────
 function deployVSC(why = null) {
-  if (vsc || sc || red || vscN >= 2 || timed() || state !== 'race') return;
+  if (duel || vsc || sc || red || vscN >= 2 || timed() || state !== 'race') return;
   const lead = order()[0];
   if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;
   vscN++; vsc = { t: 0, end: 22 + Math.random() * 20, ending: false };
@@ -1306,7 +1309,7 @@ function updateVSC(dt) {
   }
 }
 function deploySC(quiet = false) {
-  if (sc || scUsed || timed() || state !== 'race') return;
+  if (duel || sc || scUsed || timed() || state !== 'race') return;
   const lead = order()[0];
   if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;   // never on the final lap
   scUsed = true;
@@ -1320,7 +1323,7 @@ function deploySC(quiet = false) {
 // Red flag: a heavy accident stops the race. Everything waits (the field is frozen, as if parked in the pit
 // lane), every car may change tyres, the wrecks are cleared, and the race restarts behind the safety car.
 function redFlag(why) {
-  if (red || redUsed || timed() || state !== 'race' || player.finished) return;
+  if (duel || red || redUsed || timed() || state !== 'race' || player.finished) return;
   const lead = order()[0];
   if (lead.finished || lead.prog > (sessLaps - 1) * N - 40) return;    // not on the final lap
   redUsed = true;
@@ -1508,7 +1511,7 @@ let nextIncident = Infinity;
 const FAILURES = ['ENGINE', 'GEARBOX', 'HYDRAULICS', 'POWER UNIT', 'BRAKES', 'OIL LEAK', 'ELECTRICS'];
 // Races only: a few AI cars get a mechanical failure somewhere in the race (more likely the longer it is).
 function planFailures() {
-  if (timed()) return;
+  if (timed() || duel) return;
   const chance = Math.min(0.2, 0.015 + 0.008 * sessLaps);
   for (const c of cars) if (!c.isPlayer && Math.random() < chance) c.failAt = (0.1 + 0.85 * Math.random()) * sessLaps * N;
 }
@@ -1619,7 +1622,7 @@ function startCrash(c, hard, w = null, lift = 0) {         // lift: wheel over w
 }
 // Two cars touch and one of them spins: its race is over (in practice and qualifying it spins and carries on).
 function spinOut(c, w = null, lift = 0) {
-  if (c.isSC || c.finished || c.gone) return;
+  if (c.isSC || c.net || c.finished || c.gone) return;
   startCrash(c, false, w, lift);
   if (!c.dnf && !timed()) retire(c, 'COLLISION');
 }
@@ -1684,7 +1687,7 @@ function crashStep(c, dt) {
 // A knock that does not end in a spin: speed and a twist, passed to whichever way the car is driven.
 function knock(o, ix, iz, w) {
   if (o.isPlayer) { o.vx += ix; o.vz += iz; o.yawV = clamp((o.yawV || 0) + w, -2.5, 2.5); return; }
-  if (o.isSC) return;
+  if (o.isSC || o.net) return;
   const i = idx(o.prog);
   o.v = Math.max(0, o.v + ix * TX[i] + iz * TZ[i]);
   o.kd = clamp((o.kd || 0) + ix * LX[i] + iz * LZ[i], -12, 12); o.kw = clamp((o.kw || 0) + w, -2.5, 2.5);
@@ -1742,7 +1745,7 @@ function retire(c, why) {
   c.dnf = true; c.why = why; c.dnfT = raceT; c.dnfLap = clamp(c.lapCount + 1, 1, sessLaps);
   c.wantPit = false; c.boost = false; c.offSide = Math.sign(c.d) || 1;
   const hit = why === 'COLLISION', acc = hit || why === 'ACCIDENT';
-  if (why === 'ACCIDENT' && !c.isPlayer && c.v > 15 && (!c.crash || c.crash.done)) {        // an AI crash: it spins off at speed, losing its wing
+  if (why === 'ACCIDENT' && !c.isPlayer && !c.net && c.v > 15 && (!c.crash || c.crash.done)) {        // an AI crash: it spins off at speed, losing its wing
     c.crash = null; startCrash(c, c.v > 45);
     const a = c.th + (Math.random() < 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.5); c.crash.vx = Math.sin(a) * c.v; c.crash.vz = Math.cos(a) * c.v;
     c.dmg.fw = 1;
@@ -1762,6 +1765,7 @@ function retire(c, why) {
     return;
   }
   showMsg(`${c.name.toUpperCase()} OUT · ${why}`, 2.4, true);
+  if (c.net) return;
   const ord = order(), gap = ord.indexOf(c) - ord.indexOf(player);
   say('dnf' + c.code, [['ENG', hit ? `${c.name} is out after contact. Car stopped, debris on track, be careful.` : why === 'ACCIDENT' ? `${c.name} has crashed out. Debris on track, be careful.` : why === 'DAMAGE' ? `${c.name} retires with damage. One less car to fight.`
     : `${c.name} is out, ${why.toLowerCase()} failure.${Math.abs(gap) <= 3 ? ' That helps us.' : ''}`]], { prio: 2, cool: 0 });
@@ -1987,6 +1991,7 @@ function updatePlayer(p, dt, live) {
 // long, is a 5 second penalty.
 const blocking = o => !o.dnf && !o.gone && !o.pit && !o.isSC && Math.abs(o.v) > 6;
 function carFlags(dt) {
+  if (duel) return;
   const Y = trackside.yellow, race = !timed();
   for (const c of cars) {
     if (c.isSC || c.gone || c.dnf) { c.flag = null; continue; }
@@ -2020,6 +2025,7 @@ function carFlags(dt) {
 }
 
 function updateAI(c, dt) {
+  if (c.net) { updateNet(c, dt); return; }
   if (c.dnf) { updateRetired(c, dt); return; }
   if (c.crash) {
     if (!c.crash.done) { crashStep(c, dt); return; }
@@ -2103,7 +2109,7 @@ function collide(p) {
   if (p.crash && !p.crash.done) return;                  // (crashStep does its own)
   const caution = sc || vsc || p.flag === 'yellow', racing = state === 'race' && !p.finished;
   for (const o of (sc ? [...cars, sc.car] : cars)) {
-    if (o === p || o.pit || o.gone || o.crash?.y > 1) continue;
+    if (o === p || o.pit || o.gone || o.inPit || o.crash?.y > 1) continue;
     const rx = o.x - p.x, rz = o.z - p.z;
     const lon = rx * fx + rz * fz, lat = rx * lx + rz * lz;
     const pl = CAR_LEN * 0.94 - Math.abs(lon), pw = 1.95 - Math.abs(lat);
@@ -2112,15 +2118,19 @@ function collide(p) {
     const nx = side ? lx * sg : fx * sg, nz = side ? lz * sg : fz * sg;       // from us to them
     const sliding = o.crash && !o.crash.done, i = idx(o.prog);
     const ox = sliding ? o.crash.vx : Math.sin(o.th) * o.v + LX[i] * (o.kd || 0), oz = sliding ? o.crash.vz : Math.cos(o.th) * o.v + LZ[i] * (o.kd || 0);
-    const dv = (p.vx - ox) * nx + (p.vz - oz) * nz;                        // closing speed
+    const hit = o.net?.hit, fade = hit ? Math.exp(-(raceT - hit.t) / (0.12 + (duel?.net?.rtt || 100) / 1000)) : 0;   // online: their bounce only reaches us a moment later, so count it now
+    const dv = (p.vx - ox) * nx + (p.vz - oz) * nz - (hit ? (hit.x * nx + hit.z * nz) * fade : 0);                        // closing speed
     if (side) { p.x -= nx * pw * 0.6; p.z -= nz * pw * 0.6; if (!sliding) o.d += (Math.sign(o.d - p.d) || sg) * pw * 0.4; }
     else if (sg > 0) { p.x -= fx * pl; p.z -= fz * pl; }
     else if (!sliding) o.prog -= pl / DS;
     if (dv <= 0) continue;
-    const J = dv * 0.62, soft = side && dv < 5 ? 0.4 : sg < 0 && !side ? 0.6 : 0.8, a = clamp(lon / 2, -2.4, 2.4);
+    const J = dv * (o.net ? 0.52 : 0.62);
+    if (o.net) o.net.hit = { x: (hit?.x || 0) * fade + nx * J, z: (hit?.z || 0) * fade + nz * J, t: raceT };
+    const soft = side && dv < 5 ? 0.4 : sg < 0 && !side ? 0.6 : 0.8, a = clamp(lon / 2, -2.4, 2.4);
     p.vx -= nx * J * soft; p.vz -= nz * J * soft;          // (the player's car is a little sturdier)
     const wp = side ? -sg * a * J * 0.11 : sg * lat * J * 0.07, wo = side ? -sg * a * J * 0.11 : sg * lat * J * 0.07;
-    const twist = dv > 5 ? 0.6 : 0.3, yMax = dv > 5 ? 1.4 : 0.5; p.yawV = clamp((p.yawV || 0) + wp * twist, -yMax, yMax);   // light touches barely turn you
+    const rub = o.net && side && dv < 8 && raceT - (o.net.twistT ?? -9) < 0.4; if (o.net && !rub) o.net.twistT = raceT;   // online: leaning on each other for a while is one touch, not sixty a second
+    const twist = rub ? 0 : dv > 5 ? 0.6 : 0.3, yMax = dv > 5 ? 1.4 : 0.5; p.yawV = clamp((p.yawV || 0) + wp * twist, -yMax, yMax);   // light touches barely turn you
     if (sliding) { o.crash.vx += nx * J; o.crash.vz += nz * J; } else if (!o.dnf) knock(o, nx * J, nz * J, wo);
     if (dv > 1.5 && raceT - (p.hitT ?? -9) > 0.12) {
       p.hitT = raceT; crashSound(clamp(dv / 22, 0.08, 1)); buzz(Math.min(250, 30 + dv * 12));
@@ -2217,9 +2227,10 @@ function crashSound(k) {
 // The radio voice is the phone's own speech: it would carry on reading queued messages after the game is closed or
 // switched away from, so stop it, drop the queue, and pause a session that is running.
 function goneAway() {
+  if (duel) for (const k in keys) keys[k] = false;
   try { window.speechSynthesis?.cancel(); } catch {}
   radio.clear();
-  if (state === 'race' || state === 'countdown' || state === 'formation') setPaused(true);
+  if (!duel && (state === 'race' || state === 'countdown' || state === 'formation')) setPaused(true);
   if (actx) { master.gain.cancelScheduledValues(actx.currentTime); master.gain.value = 0; actx.suspend(); }
 }
 addEventListener('pagehide', goneAway);
@@ -2381,7 +2392,7 @@ function updateHUD(dt) {
   hudT = 0.15;
   $('unit').textContent = mph ? 'MPH' : 'KM/H';
   const ord = order(), pi = ord.indexOf(p), pos = pi + 1;
-  $('pos').textContent = pos; $('posOf').textContent = '/' + NCARS;
+  $('pos').textContent = pos; $('posOf').textContent = '/' + (duel ? 2 : NCARS);
   $('lapLabel').textContent = T ? 'TIME LEFT' : 'LAP';
   if (T) { const left = Math.max(0, sessDur - raceT); $('lap').textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; }
   else $('lap').textContent = `${clamp(p.lapCount + 1, 1, sessLaps)}/${sessLaps}`;
@@ -2563,6 +2574,7 @@ addEventListener('contextmenu', e => { if (state !== 'menu') e.preventDefault();
 // ───────────────────────── flow ─────────────────────────
 function show(id, on) { $(id).classList.toggle('hidden', !on); }
 function toMenu() {
+  if (duel) leaveDuel();
   watch = false; show('watchBar', false);
   if (state === 'podium') { podium.hide(); crowd(false); }
   state = 'menu'; paused = false; garageView = false; wk = null; season = null; sess = 'race'; setWeather(); buildGrid();
@@ -2625,6 +2637,117 @@ function startSeason() {
   if (season && opts.mode === 3) season.career = { year: 1, h2h: { q: [0, 0], r: [0, 0] }, history: [] };
   startWeekend();
 }
+// ───────────────────────── online duel ─────────────────────────
+// Two players, one race. Each phone drives its own car and tells the other where it is 15 times a second; the other car is
+// drawn where it should be by now. Each phone decides about damage, retirement and finish time for its own car only.
+// Room: the host picks circuit, laps and weather. START → both build the track → both report ready → the lights, on one clock.
+const DUEL_V = 1, word = (s, d) => String(s ?? '').replace(/[^\p{L} '\-]/gu, '').trim().slice(0, 12) || d, int = (v, a, b, d) => Number.isFinite(+v) ? clamp(Math.round(+v), a, b) : d;
+const colour = (s, d) => /^#[0-9a-f]{6}$/i.test(s) ? s : d;
+const duelSetup = () => ({ track: opts.track, laps: [3, 5, 10].includes(opts.laps) ? opts.laps : 3, wx: opts.weather === 2 ? 2 : 0 });
+const duelUI = () => { if (state === 'menu') menu.duel(); };
+function openDuel(code) {
+  initAudio();
+  const d = duel = { phase: 'lobby', note: '', mate: null, mateLobby: false, setup: duelSetup(), opp: null, startAt: 0, ready: false, mateReady: false, n: 0, sentAt: 0 };
+  d.net = connect(code, { state: (s, why) => { if (duel === d) duelState(s, why); }, msg: m => { if (duel === d) duelMsg(m); } });
+  duelUI();
+}
+function leaveDuel() { duel?.net?.close(); duel = null; }
+function toLobby() {                                 // after a race: back to the room, still connected
+  const d = duel; duel = null; toMenu(); duel = d;
+  if (!d.net) duel = null; else { Object.assign(d, { phase: 'lobby', opp: null, startAt: 0, ready: false, mateReady: false }); d.net.freeze(false); sayHi(); }
+  menu.duel(true);
+}
+function sayHi() {
+  const t = TEAMS[opts.team], my = opts.my; if (!duel?.net) return;
+  duel.net.send({ t: 'hi', v: DUEL_V, lobby: duel.phase === 'lobby', team: t.id, k: opts.driver | 0, my: my.on ? { c1: my.c1, c2: my.c2, c3: my.c3, pat: my.pat, num: my.num, first: my.first, last: my.last } : null });
+  if (duel.net.host) duel.net.send({ t: 'setup', ...duel.setup });
+}
+function duelState(s, why) {
+  const d = duel, racing = d.phase === 'race', say1 = t => { if (racing && state === 'race') say('net', [['ENG', t]], { prio: 2, cool: 0 }); };
+  if (s === 'ready') { d.note = ''; sayHi(); }
+  else if (s === 'lost') { d.note = 'Connection lost, trying again…'; say1('We have lost the connection to the other car. Keep going, we are trying to get it back.'); }
+  else if (s === 'back') { d.note = ''; say1('Connection is back.'); }
+  else if (s === 'gone' || s === 'failed') {
+    d.mate = null; d.mateLobby = false; const guest = !d.net?.host;
+    if (s === 'failed' || guest) { d.net?.close(); d.net = null; }
+    d.note = s === 'failed' ? why : guest ? 'The host closed the race.' : 'The other driver left.';
+    if (racing) {
+      if (state === 'race' && d.opp && !d.opp.finished) retire(d.opp, s === 'failed' ? 'CONNECTION LOST' : 'LEFT THE RACE');
+      else if (state === 'countdown') { const note = d.note; toLobby(); if (duel) duel.note = note; else menu.duel(true, note); }
+    }
+  }
+  duelUI();
+}
+function duelMsg(m) {
+  const d = duel;
+  if (m.t === 'hi') {
+    if (m.v !== DUEL_V) { d.note = 'One of you has an older version of the game. Reload the page on both phones.'; duelUI(); return; }
+    const t = TEAMS.find(q => q.id === m.team) || TEAMS[0]; let k = int(m.k, 0, 1, 0);
+    const own = m.my && typeof m.my === 'object' ? { c1: colour(m.my.c1, '#e10600'), c2: colour(m.my.c2, '#ffffff'), c3: colour(m.my.c3, '#111318'), pat: int(m.my.pat, 0, PATTERNS.length - 1, 0), num: int(m.my.num, 1, 99, 7), first: word(m.my.first, 'Other'), last: word(m.my.last, 'Driver') } : null;
+    if (!own && !opts.my.on && t === TEAMS[opts.team] && k === (opts.driver | 0)) k = 1 - k;              // both picked the same driver: the other one is shown as the teammate
+    const drv = own ? { ...DRIVERS[t.id][k], first: own.first, last: own.last, num: own.num, code: own.last.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'OPP', nat: '' } : DRIVERS[t.id][k];
+    d.mate = { net: true, id: 'net', team: t, k, driver: drv, own }; d.mateLobby = !!m.lobby;
+  } else if (m.t === 'setup' && !d.net.host) d.setup = { track: int(m.track, 0, TRACKS.length - 1, 0), laps: int(m.laps, 1, 20, 3), wx: m.wx === 2 ? 2 : 0 };
+  else if (m.t === 'start' && !d.net.host && d.mate && d.phase === 'lobby' || m.t === 'start' && !d.net.host && d.mate && state === 'finished') { d.setup = { track: int(m.track, 0, TRACKS.length - 1, 0), laps: int(m.laps, 1, 20, 3), wx: m.wx === 2 ? 2 : 0 }; d.n = int(m.n, 0, 1e6, 0); runDuel(); return; }
+  else if (m.t === 'ready' && m.n === d.n) { d.mateReady = true; duelGo(); return; }
+  else if (m.t === 'go' && !d.net.host && m.n === d.n && Number.isFinite(m.at) && d.phase === 'race') { d.startAt = m.at; goAt = clamp(+m.goAt || 6, 5, 9); d.net.freeze(true); $('lights').classList.add('show'); return; }
+  else if (m.t === 's' && m.n === d.n && d.opp) { oppState(m); return; }
+  duelUI();
+}
+function startDuel() {                               // host only
+  const d = duel; if (!d?.net?.host || !d.mate || !d.mateLobby || d.phase !== 'lobby') return;
+  d.n++; d.net.send({ t: 'start', n: d.n, ...d.setup }); runDuel();
+}
+function runDuel() {
+  const d = duel; Object.assign(d, { phase: 'race', mateReady: false, ready: false, startAt: 0, over: 0, opp: null, mateLobby: false, note: '' });
+  opts.mode = 1; opts.laps = d.setup.laps; opts.weather = d.setup.wx; opts.tyre = d.setup.wx === 2 ? 3 : opts.tyre === 3 ? 1 : opts.tyre; season = null;
+  if (replay) endReplay();
+  if (TRACK !== TRACKS[d.setup.track]) setTrack(d.setup.track); opts.track = d.setup.track;
+  beginPlay(); newWeekend(false); wk.grid = d.net.host ? [myEntry(), d.mate] : [d.mate, myEntry()];
+  startSession();
+  setTimeout(() => { if (duel === d && d.net) { d.ready = true; d.net.send({ t: 'ready', n: d.n }); duelGo(); } }, 400);     // (after the first frames of the new track)
+}
+function duelGo() {
+  const d = duel; if (!d.net?.host || !d.ready || !d.mateReady || d.startAt) return;
+  d.startAt = d.net.now() + 2500; goAt = 5.2 + Math.random() * 2.8; d.net.freeze(true); $('lights').classList.add('show');
+  d.net.send({ t: 'go', n: d.n, at: d.startAt, goAt });
+}
+const r2 = v => Math.round(v * 100) / 100, r4 = v => Math.round(v * 1e4) / 1e4;
+function sendCar(now) {
+  const d = duel, p = player; if (now - d.sentAt < 66 || !d.startAt || !p || p.net) return; d.sentAt = now;
+  const k = p.crash && !p.crash.done ? p.crash : null, pit = p.pit ? 1 : 0, s = Math.sin(p.th) * p.v, c = Math.cos(p.th) * p.v;
+  d.net.send({ t: 's', n: d.n, T: d.net.now(), a: [p.x, p.z, p.th, pit ? s : p.vx, pit ? c : p.vz, p.prog].map(r4), v: r2(p.v), st: r4(p.steerVis), y: r2(p.crash?.y || 0), f: r2(p.crash?.flip || 0), w: k ? r2(k.w) : 0,
+    g: [p.dmg.fw, p.dmg.rw].map(r2), sd: p.fwSide || 0, l: p.lost || 0, b: p.bent || 0, c: p.tyre.comp, pit, pen: p.pen, best: r4(p.best || 0), fin: p.finished ? r4(p.finishT) : 0, out: p.dnf ? p.why : '' });
+}
+function oppState(m) {
+  const c = duel.opp, q = c.net, a = m.a;
+  if (!Array.isArray(a) || a.length !== 6 || ![...a, m.T, m.v].every(Number.isFinite) || a.some(q => Math.abs(q) > 1e5) || q.m && m.T <= q.m.T) return;
+  const dT = q.m ? (m.T - q.m.T) / 1000 : 0;
+  q.w = m.w ? clamp(+m.w || 0, -9, 9) : dT > 0.01 && dT < 0.5 ? clamp(wrapPi(a[2] - q.m.a[2]) / dT, -2, 2) : 0;
+  q.m = m;
+  if (m.out && !c.dnf && state === 'race') retire(c, word(m.out, 'OUT').toUpperCase());
+  if (m.fin > 0 && !c.finished && !c.dnf) { c.finished = true; c.finishT = +m.fin; if (state === 'race' && !player.finished) say('oppFin', [['ENG', `${c.name} has crossed the line. Bring it home.`]], { prio: 2, cool: 0 }); }
+}
+function updateNet(c, dt) {
+  const q = c.net, m = q.m; if (!m) return;
+  const num = (v, a, b) => clamp(+v || 0, a, b), age = duel?.net ? clamp((duel.net.now() - m.T) / 1000, 0, 0.6) : 0.6, stale = age >= 0.6;
+  const h = m.w ? 0 : q.w * age / 2, vx = m.a[3] * Math.cos(h) + m.a[4] * Math.sin(h), vz = m.a[4] * Math.cos(h) - m.a[3] * Math.sin(h);    // along the arc it was turning on
+  const tx = m.a[0] + vx * age, tz = m.a[1] + vz * age, tth = m.a[2] + q.w * age, far = Math.hypot(tx - c.x, tz - c.z) > 20, e = far ? 1 : Math.min(1, 11 * dt);
+  if (!stale) { c.x += vx * dt; c.z += vz * dt; c.th += q.w * dt; }
+  c.x += (tx - c.x) * e; c.z += (tz - c.z) * e; c.th += wrapPi(tth - c.th) * e;
+  c.v = stale ? 0 : num(m.v, -20, 130); c.steerVis = num(m.st, -0.6, 0.6); c.kd = 0;
+  const i = idx(m.a[5]); c.prog = m.a[5] + (vx * TX[i] + vz * TZ[i]) * age / DS; c.ti = idx(c.prog); locate(c);
+  c.crash = m.y || m.f ? { y: num(m.y, 0, 30), flip: num(m.f, -60, 60), vx, vz, done: true } : null;
+  c.dmg.fw = num(m.g?.[0], 0, 1); c.dmg.rw = num(m.g?.[1], 0, 1); c.fwSide = Math.sign(+m.sd || 0); c.lost = m.l & 15; c.bent = m.b & 15;
+  c.tyre.comp = int(m.c, 0, 3, 1); c.inPit = !!m.pit; c.pen = num(m.pen, 0, 60); c.lag = stale;
+}
+function duelStep() {
+  const d = duel, p = player, o = d.opp; if (state !== 'race' || d.over || !o) return;
+  if (o.best !== undefined && o.net.m?.best > 0) o.best = +o.net.m.best;
+  const end = s => { d.over = raceT; setTimeout(() => { if (duel === d && state === 'race') endSession(); }, s * 1000); };
+  if (p.dnf) return;                                  // (retire ends the session)
+  if (o.dnf) end(4); else if (p.finished && (o.finished || raceT - p.finishT > 45)) end(3);
+}
 let watch = false;
 function watchCar(d) {
   const run = order().filter(c => !c.gone); player = run[(Math.max(0, run.indexOf(player)) + d + run.length) % run.length]; camTh = player.th;
@@ -2646,19 +2769,20 @@ function startSession() {
   qs = sess === 'quali' ? { seg: 1 } : null;
   secBest = [0, 0, 0];
   sessLaps = sess === 'sprint' ? sprintLaps() : raceLaps();
-  if (!sessDur) applyGridPens();
+  if (!sessDur && !duel) applyGridPens();
   setWeather();
   buildGrid(sess); planFailures(); findDrsZones(); paused = false;
   red = null; redUsed = false; show('redFlag', false); vsc = null; vscN = 0;
-  scUsed = false; scAt = !timed() && sessLaps >= 3 && Math.random() < 0.35 ? (0.25 + 0.4 * Math.random()) * sessLaps * TRACK_LEN / 62 : Infinity;
+  scUsed = false; scAt = !duel && !timed() && sessLaps >= 3 && Math.random() < 0.35 ? (0.25 + 0.4 * Math.random()) * sessLaps * TRACK_LEN / 62 : Infinity;
   show('menu', false); show('results', false); show('pause', false); show('hud', true); applyTouch(); pitPanel(false); $('pitHint').classList.add('hidden'); prevGap.a = prevGap.b = 0;
   $('sess').textContent = qs ? qLabel() : (season ? `ROUND ${season.round + 1}/${rounds()} · ` : '') + SESS[sess].name + (wk.full ? ` · ${wk.i + 1}/${wk.list.length}` : '') + ' · ' + TRACK.name.toUpperCase();
   $('endBtn').classList.toggle('hidden', !timed());
   $('tNow').textContent = fmt(0); hudT = 0; setLights(0);
   podium.hide(); show('podiumUI', false); radio.clear(); radio.setCar(player.team, player.driver);
   Object.assign(rr, { pos: 0, startPos: 0, start: false, posT: 0, rain: false, tyre: false, fast: 0 });
-  nextIncident = timed() ? Infinity : 45 + Math.random() * 90;
+  nextIncident = timed() || duel ? Infinity : 45 + Math.random() * 90;
   if (timed()) { state = 'race'; $('lights').classList.remove('show'); showMsg(qs ? 'QUALIFYING · Q1' : SESS[sess].name, 2); say('out', [['ENG', qs ? `Okay ${player.driver.first}, Q1. Slowest six are out. Out lap, then push.` : `Okay ${player.driver.first}, out lap. Bring the tyres in, then push.`]], { prio: 1 }); }
+  else if (duel) { startFormation(); endFormation(); radio.clear(); $('lights').classList.remove('show'); say('duel', [['ENG', `${duel.opp.driver.first} ${duel.opp.driver.last} is alongside you. ${sessLaps} laps, just the two of you. Good luck!`]], { prio: 2, cool: 0 }); }
   else if (opts.mode === 4) { startFormation(); startWatch(); }
   else {
     startFormation();
@@ -2725,18 +2849,20 @@ function endFormation() {
   say('formEnd', [['ENG', 'All cars in their boxes. Lights coming on. Good luck!']], { prio: 2, cool: 5 });
 }
 $('skipForm').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
-addEventListener('keydown', e => { if (e.code !== 'Enter') return; if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
+addEventListener('keydown', e => { if (e.code !== 'Enter' || duel) return; if (state === 'formation') endFormation(); else if (player?.cool && state === 'race') endSession(); });
 // ───────────────────────── cool-down lap ─────────────────────────
 // After the chequered flag the player drives one slow lap back round (the others finish behind), then parc fermé.
 function startCoolDown() {
   const p = player, pos = order().indexOf(p) + 1;
   p.cool = { t: 0, s0: p.prog };
+  if (duel) { finishRadio(false, pos); if (pos === 1) celebrate(); return; }
   finishRadio(false, pos); if (pos <= 3) celebrate();
   say('coolDown', [['ENG', 'Cool-down lap now. Easy on the car, let the tyre and brake temperatures come down. Pick up some rubber, then bring it to parc fermé.'], ['DRV', 'Copy. Thanks, everyone!']], { prio: 1, cool: 999 });
   const b = $('skipForm'); b.textContent = 'SKIP COOL-DOWN LAP ›'; b.classList.remove('hidden');
 }
 function updateCoolDown(dt) {
   const p = player; p.cool.t += dt;
+  if (duel) return;
   if (!p.cool.said && p.cool.t > 30) { p.cool.said = true; const a = avgTemp(p); say('coolT', [['ENG', `Tyres are down to ${Math.round(a)} degrees, brakes are cooling nicely. All good.`]], { prio: 1, cool: 999 }); }
   if ((p.prog - p.cool.s0) * DS > TRACK_LEN * 0.85 || p.cool.t > 100) endSession();
 }
@@ -2755,7 +2881,10 @@ function setLights(n) {
   [...$('lights').children].forEach((el, i) => el.classList.toggle('on', i < n));
   startLights.forEach((m, i) => { m.emissiveIntensity = i < n ? 3 : 0; });
 }
-function setPaused(v) { paused = v; show('pause', v); if (v) renderPauseCams(); }
+function setPaused(v) {
+  $('pauseT').textContent = duel ? 'THE RACE IS STILL RUNNING' : 'PAUSED';
+  if (duel) { v = v && $('pause').classList.contains('hidden'); show('pause', v); if (v) renderPauseCams(); return; }   // nobody can stop a duel
+  paused = v; show('pause', v); if (v) renderPauseCams(); }
 function qLabel() { return (season ? `ROUND ${season.round + 1}/${rounds()} · ` : '') + 'QUALIFYING · Q' + qs.seg + (wk.full ? ` · ${wk.i + 1}/${wk.list.length}` : '') + ' · ' + TRACK.name.toUpperCase(); }
 function knockOut() {
   const seg = qs.seg, n = cars.filter(c => !c.isSC).length, keep = seg === 1 ? Math.max(2, n - 6) : Math.min(10, n - 1);
@@ -2785,17 +2914,18 @@ function endSession() {
   $('skipForm').classList.add('hidden');
   if (watch) { showMsg(`${fullName(ord[0].driver).toUpperCase()} WINS`, 3); show('watchBar', false); }
   else if (player.dnf) { showMsg('DNF · ' + player.why, 3, true); if (player.why.startsWith('DSQ')) say('dsq', [['ENG', "Bad news. We're disqualified, we never used a second compound. I'm sorry."], ['DRV', 'No! Why did nobody tell me?']], { prio: 3, cool: 0 }); }
-  else { showMsg(T ? 'SESSION OVER' : pos === 1 ? 'YOU WIN!' : `FINISHED P${pos}`, 3); if (!player.cool) { finishRadio(T, pos); if (!T && pos <= 3) celebrate(); } }
+  else { showMsg(T ? 'SESSION OVER' : pos === 1 ? 'YOU WIN!' : `FINISHED P${pos}`, 3); if (!player.cool) { finishRadio(T, pos); if (!T && pos <= (duel ? 1 : 3)) celebrate(); } }
   setTimeout(() => {
     if (state !== 'finished') return;
-    if (!T && sess === 'race') startParc(); else showResults();
+    if (!T && sess === 'race' && !duel) startParc(); else showResults();
     watch = false;
   }, T ? 1800 : 3600);
 }
 function finishRadio(T, pos) {
   const d = player.driver, gp = `${TRACK.name} Grand Prix`;
   let l;
-  if (T) l = sess === 'quali' ? (pos === 1 ? [['ENG', 'POLE POSITION! What a lap!'], ['DRV', 'Yes! The car was on rails!']] : [['ENG', `P${pos} in qualifying. Good job, we go again tomorrow.`]])
+  if (duel) l = pos === 1 ? [['ENG', `YES! You win the duel, ${d.first}! Brilliant drive!`], ['DRV', 'Yes! Who is next?']] : [['ENG', 'They got us this time. Ask for a rematch.'], ['DRV', 'Oh, we are going again.']];
+  else if (T) l = sess === 'quali' ? (pos === 1 ? [['ENG', 'POLE POSITION! What a lap!'], ['DRV', 'Yes! The car was on rails!']] : [['ENG', `P${pos} in qualifying. Good job, we go again tomorrow.`]])
     : [['ENG', `Session over. P${pos}. Good data, thanks ${d.first}.`]];
   else if (sess === 'sprint') l = [['ENG', `Chequered flag. P${pos} in the sprint.${pos <= 8 ? ' Points!' : ''}`]];
   else if (pos === 1) l = [['ENG', `YES! YES! P1! You've won the ${gp}! Fantastic job!`], ['DRV', 'Woo-hoo! Thank you guys! What a car, what a team!']];
@@ -2934,16 +3064,17 @@ function showResults() {
       const row = (c, a, b) => `<tr class="${c?.isPlayer ? 'me' : ''}"><td></td><td>${c ? `<i style="background:${c.css}"></i>${fullName(c.driver)}` : ''}</td><td>${a}</td><td>${b}</td></tr>`;
       html += `<tr class="head"><td colspan="4">RACE SUMMARY</td></tr>`
         + (fl ? row(fl, 'FASTEST LAP', fmt(fl.best)) : '')
-        + (dotd && gain(dotd) > 0 ? row(dotd, 'DRIVER OF THE DAY', `P${dotd.startPos} → P${o2.indexOf(dotd) + 1}`) : '')
-        + (player.dnf ? '' : row(player, 'YOUR RACE', `P${player.startPos || '?'} → P${pos}` + (my > 0 ? ` (+${my})` : my < 0 ? ` (${my})` : '')))
+        + (dotd && gain(dotd) > 0 && !duel ? row(dotd, 'DRIVER OF THE DAY', `P${dotd.startPos} → P${o2.indexOf(dotd) + 1}`) : '')
+        + (player.dnf || duel ? '' : row(player, 'YOUR RACE', `P${player.startPos || '?'} → P${pos}` + (my > 0 ? ` (+${my})` : my < 0 ? ` (${my})` : '')))
         + (player.react > 0 ? row(player, 'START REACTION', player.react.toFixed(2) + ' s') : '');
-      const notes = stewards(), myLic = licence[player.entry.id] || 0;
+      if (!duel) { const notes = stewards(), myLic = licence[player.entry.id] || 0;
       html += `<tr class="head"><td colspan="4">STEWARDS' DECISIONS</td></tr>`
         + (notes.length ? notes.map(({ c, n, why }) => `<tr class="${c.isPlayer ? 'me' : ''}"><td></td><td><i style="background:${c.css}"></i>${fullName(c.driver)}</td><td>${why}</td><td>${n >= 99 ? 'BACK OF GRID' : `+${n} PLACES`}</td></tr>`).join('')
           : `<tr><td></td><td colspan="3">No grid penalties</td></tr>`)
-        + `<tr class="me"><td></td><td colspan="2">Your licence: penalty points (12 = back of the grid)</td><td>${myLic} / 12</td></tr>`;
+        + `<tr class="me"><td></td><td colspan="2">Your licence: penalty points (12 = back of the grid)</td><td>${myLic} / 12</td></tr>`; }
     }
     const cr = season?.career, mate = cars.find(c => !c.isPlayer && !c.isSC && c.team === player.team);
+    if (duel) $('resTitle').textContent = player.dnf ? 'DUEL · YOU ARE OUT' : pos === 1 ? 'DUEL · YOU WIN' : 'DUEL · YOU LOSE';
     if (cr && mate && (sess === 'quali' || sess === 'race')) {
       const k = sess === 'quali' ? 'q' : 'r', ahead = ord.indexOf(player) < ord.indexOf(mate) && !player.dnf;
       cr.h2h[k][ahead ? 0 : 1]++;
@@ -2983,12 +3114,13 @@ function showResults() {
     $('offers').querySelectorAll('button').forEach(b => b.onclick = () => { opts.team = +b.dataset.t; opts.driver = 0; saveOpts(); nextSession(); });
     $('againBtn').textContent = next ? 'NEXT: ' + SESS[next].name
       : season ? (season.round < rounds() - 1 ? 'NEXT ROUND: ' + TRACKS[roundTrack(season, season.round + 1)].name.toUpperCase() : 'NEW SEASON')
-      : wk.full ? 'NEW WEEKEND' : 'RACE AGAIN';
+      : wk.full ? 'NEW WEEKEND' : duel ? 'BACK TO THE DUEL ROOM' : 'RACE AGAIN';
     show('results', true);
     saveProgress(wk.i + 1);
   }
 }
 function nextSession() {
+  if (duel) { toLobby(); return; }
   if (wk && wk.i < wk.list.length - 1) { wk.i++; showBrief(); return; }
   if (season) {
     if (season.round < rounds() - 1) { season.round++; opts.track = roundTrack(season, season.round); setTrack(opts.track); }
@@ -3093,6 +3225,8 @@ const menu = initMenu({
   opts, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
   setTrack, buildGrid, setWeather, start: startSeason,
   setDim: on => { menuDim = on; }, setSide: on => { menuSide = on; },
+  duel: DUEL_SERVER ? { get d() { return duel; }, cleanCode, open: openDuel, leave: leaveDuel, start: startDuel, hi: sayHi, link: () => `${location.origin}${location.pathname}?duel=${duel.net.code}`,
+    set(k, v) { duel.setup[k] = v; sayHi(); } } : null,
   startTilt: () => tilt.start(), applyOptions: () => { applyGfx(); applyTouch(); muted = !opts.sound; camMode = opts.cam; },
 });
 $('againBtn').onclick = nextSession;
@@ -3185,7 +3319,7 @@ function step(dt) {
   const p = player;
   if (state === 'formation') { updateFormation(dt); for (const c of cars) place(c, dt); return; }
   if (state === 'countdown') {
-    cdT += dt;
+    cdT = duel ? (duel.startAt ? (duel.net.now() - duel.startAt) / 1000 : -1) : cdT + dt;
     const thrNow = !!(keys.KeyW || keys.ArrowUp);
     if (cdT < goAt) {
       setLights(clamp(Math.floor(cdT), 0, 5));
@@ -3198,8 +3332,9 @@ function step(dt) {
       p.react = thrNow ? 0 : -1; setTimeout(() => { if (state !== 'countdown') $('lights').classList.remove('show'); }, 1600); state = 'race'; raceT = 0; showMsg('GO!', 1.1, false, 'Lights out! Go, go, go!'); rr.startPos = order().indexOf(p) + 1; rr.pos = rr.startPos; order().forEach((c, i) => { c.startPos = i + 1; }); rr.start = false; }
     if (!watch) updatePlayer(p, dt, false);
   } else {
-    raceT += dt;
+    raceT = duel && duel.net ? Math.max(raceT, (duel.net.now() - duel.startAt) / 1000 - goAt) : raceT + dt;      // a duel runs on the shared clock
     if (state === 'race') recFrame(dt);
+    if (duel) duelStep();
     if (p.react === -1 && (keys.KeyW || keys.ArrowUp)) {           // reaction time off the line
       p.react = raceT; const r = raceT.toFixed(2);
       say('react', [['ENG', raceT < 0.35 ? `Great launch! Reaction ${r}.` : raceT < 0.7 ? `Reaction ${r}, good start.` : `Slow getaway, reaction ${r}.`]], { prio: 2, cool: 0 });
@@ -3228,7 +3363,7 @@ function step(dt) {
       // pit entry: the car is taken over as it passes the pit entry point with a stop requested
       const s = relS(c.prog);
       if (c.isPlayer && !c.pit && !c.finished && !c.dnf && state === 'race' && c.v > 1 && inPitEntry(c)) enterPit(c, c.wantPit ? c.pitReq : null);
-      else if ((!T || c.isPlayer) && !c.pit && !c.finished && !c.dnf && c.sRel < PIT.auto && s >= PIT.auto && s < PIT.auto + 20 && (T || c.prog + 120 < sessLaps * N)) {
+      else if ((!T || c.isPlayer) && !c.net && !c.pit && !c.finished && !c.dnf && c.sRel < PIT.auto && s >= PIT.auto && s < PIT.auto + 20 && (T || c.prog + 120 < sessLaps * N)) {
         if (!c.isPlayer && !c.wantPit) { const k = aiPitChoice(c); if (k >= 0) { c.wantPit = true; c.pitReq = k; } }
         if (c.wantPit && c.pitReq >= 0) enterPit(c, c.pitReq);
       }
@@ -3252,7 +3387,7 @@ function step(dt) {
         say('boxbox', [['ENG', wx.wet > 0.5 && p.tyre.comp !== 3 ? "It's raining hard. Box, box for wets." : p.tyre.comp === 3 ? 'Track is drying. Box, box for slicks.' : 'Box, box. Box, box. The tyres are finished.'], ['DRV', 'Copy.']], { prio: 3, cool: 40 });
       }
     }
-    if (!T) for (const c of cars) if (!c.finished && c.prog >= sessLaps * N) { c.finished = true; c.finishT = raceT; }
+    if (!T) for (const c of cars) if (!c.finished && !c.net && c.prog >= sessLaps * N) { c.finished = true; c.finishT = raceT; }
     let crossed = false;
     for (const c of cars) { if (c.qOut && !c.isPlayer) continue; if (!c.isSC && !c.gone) sectorCheck(c); const x = lapCheck(c); if (c.isPlayer) crossed = x; }
     if (state === 'race' && T) {
@@ -3361,7 +3496,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (state === 'loading') return;
-  readPad();
+  readPad(); if (duel?.net && duel.phase === 'race') sendCar(now);
   const sub = dt > 0.02 ? 2 : 1;
   if (replay) updateReplay(dt); else if (!garageView) for (let i = 0; i < sub; i++) step(dt / sub);
   if (replay) updateAudio(0, 0);
@@ -3382,7 +3517,9 @@ boot('game code loaded'); loadTrack(opts.track); boot('track built'); buildWorld
 show('loading', false); toMenu(); boot('menu shown');
 // opening titles over the grid (any key skips); ?nointro leaves them out
 const intro = makeIntro();
-if (!Q.has('nointro')) { show('menu', false); intro.start(() => show('menu', true)); }
+const invited = DUEL_SERVER && cleanCode(Q.get('duel'));                  // opened from a friend's link: straight to the duel page
+if (invited) { menu.duel(true, '', invited); history.replaceState(null, '', location.pathname); }
+else if (!Q.has('nointro')) { show('menu', false); intro.start(() => show('menu', true)); }
 // Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
 function onModel(team, done, total) {
   boot(`car model ${team.id} ${team.glb ? 'loaded' : 'failed'} (${done}/${total})`);
@@ -3415,4 +3552,4 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
 requestAnimationFrame(frame);
 
 // small hook so the game can be driven from automated tests
-window.__gp = { step: dt => step(dt), startWeekend, startCrash, crashOut, spinOut, place, get wheelIn() { return wheelIn; }, get watch() { return watch; }, watchCar, TRACKS, startReplay, endReplay, aiIncident, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };
+window.__gp = { get duel() { return duel; }, step: dt => step(dt), startWeekend, startCrash, crashOut, spinOut, place, get wheelIn() { return wheelIn; }, get watch() { return watch; }, watchCar, TRACKS, startReplay, endReplay, aiIncident, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

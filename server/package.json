@@ -1,0 +1,13 @@
+{
+  "name": "gp-duel-server",
+  "private": true,
+  "type": "module",
+  "description": "Relay for the online duel: one small room per pair of players (Cloudflare Workers + Durable Objects)",
+  "scripts": {
+    "dev": "wrangler dev --port 8871",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}
