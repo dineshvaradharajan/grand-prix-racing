@@ -540,3 +540,29 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #offers { display: flex; gap: 8px; flex-wrap: wrap; }
 #offers:empty { display: none; }
 #offers button i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; }
+
+/* touch steering: wheel, two buttons, or tilt (then neither is shown) */
+#lrBtns { position: absolute; left: max(22px, env(safe-area-inset-left)); bottom: 22px; display: none; gap: 14px; }
+#lrBtns button { width: 96px; height: 118px; font-size: 34px; }
+#touch[data-steer="buttons"] #lrBtns { display: flex; }
+#touch[data-steer="buttons"] #wheel, #touch[data-steer="buttons"] #wheelZone, #touch[data-steer="tilt"] #wheel, #touch[data-steer="tilt"] #wheelZone { display: none; }
+/* watching a race */
+#watchBar { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; pointer-events: auto; background: rgba(11, 13, 18, .78); border-radius: 10px; padding: 8px; z-index: 2; }
+#watchBar.hidden { display: none; }
+#watchBar button { min-width: 46px; height: 44px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 255, 255, .08); font-weight: 800; font-size: 16px; cursor: pointer; }
+#watchName { min-width: 190px; text-align: center; font-weight: 800; letter-spacing: .05em; white-space: nowrap; }
+#watchName i { display: inline-block; width: 5px; height: 16px; margin-right: 8px; vertical-align: -3px; }
+/* my car */
+#hud.watching #cluster, #hud.watching .near { display: none; }
+#scrMy { align-items: flex-start; padding-left: max(28px, env(safe-area-inset-left)); pointer-events: none; }
+.myPanel { pointer-events: auto; max-height: 100%; overflow-y: auto; box-sizing: border-box; width: min(400px, 48vw); margin: auto 0; background: var(--panel); border-radius: 10px; border-left: 3px solid var(--red); padding: 16px; backdrop-filter: blur(8px); }
+.myPanel label { display: block; margin: 12px 0 6px; font-size: 11px; letter-spacing: .16em; opacity: .75; }
+.sw12 { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; }
+.sw12 button { aspect-ratio: 1; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); padding: 0; cursor: pointer; }
+.sw12 button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--red); }
+.myPanel .seg button { font-size: 13px; padding: 8px 4px; }
+.myName { display: grid; grid-template-columns: 1fr 1fr 70px; gap: 8px; }
+.myName input { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); border-radius: 6px; padding: 8px; user-select: text; -webkit-user-select: text; }
+@media (max-height: 520px) { #scrMy { padding-top: 64px; padding-bottom: 70px; } .myPanel { margin: 0; padding: 10px 14px; } .myPanel label { margin: 7px 0 4px; }
+  .tile { min-height: 66px !important; padding: 10px 14px !important; } .tiles { gap: 8px; } .tile b { font-size: 16px !important; } .tile small { font-size: 11px; } #scrMain { padding: 4vh 24px 3vh; }
+  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } #watchBar { bottom: 14px; } #lrBtns button { width: 88px; height: 104px; } }

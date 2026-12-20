@@ -298,8 +298,8 @@ function findNumberArt(t) {
   t.glb.traverse(n => { if (n.isMesh && /number/i.test(n.material?.name || '') && n.material.map) t.numMat = n.material; });
 }
 const numMats = new Map();
-function numberMaterial(team, d) {
-  const key = team.id + d.code;
+function numberMaterial(team, d, own = null) {        // own: ink colour for My car
+  const key = team.id + d.code + (own ? d.num + d.first + d.last + own : '');
   if (numMats.has(key)) return numMats.get(key);
   const art = NUM_ART[team.id], src = team.numMat.map, im = src.image, W = im.width, H = im.height;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -317,7 +317,7 @@ function numberMaterial(team, d) {
     if (art.bg) { g.fillStyle = art.bg; g.fillRect(x0, y0, w, h); } else g.clearRect(x0, y0, w, h);
     const lines = kind === 'num' ? [String(d.num)] : kind === 'first' ? [d.first.toUpperCase()] : kind === 'last' ? [d.last.toUpperCase()]
       : kind === 'init' ? [`${d.first[0]}.${d.last}`.toUpperCase()] : kind === 'numlast' ? [`${d.num} ${d.last.toUpperCase()}`] : [d.first.toUpperCase(), d.last.toUpperCase()];
-    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = own || ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     const lh = h / lines.length;
     lines.forEach((t, i) => {
       let size = lh * (kind === 'num' ? 0.95 : 0.8);
@@ -482,11 +482,49 @@ function builtInNum(team, n) {
   if (!builtNums.has(k)) builtNums.set(k, label(String(n), lum(team.primary) > 0.35 ? '#111111' : '#ffffff', 128, 128));
   return builtNums.get(k);
 }
-export function buildCar(team, driver = null) {
+// My car: your own colours on the detailed model whose paint, sponsor decals and number are separate layers (Audi's).
+// The paint is computed from the position on the car, so it needs no texture. Patterns: PATTERNS below.
+export const PATTERNS = ['Classic', 'Slash', 'Split', 'Fade'];
+const OWN_BODY = TEAMS.find(t => t.id === 'audi');
+function ownPaint(my, toCar) {
+  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.8, side: THREE.DoubleSide });
+  const U = { toCar: { value: toCar }, p1: { value: new THREE.Color(my.c1) }, p2: { value: new THREE.Color(my.c2) }, p3: { value: new THREE.Color(my.c3) }, pat: { value: my.pat | 0 } };
+  m.customProgramCacheKey = () => 'ownpaint';
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 toCar; varying vec3 vCar;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = (toCar * vec4(position, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 p1, p2, p3; uniform int pat; varying vec3 vCar;').replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 q = vCar, c = p1; float ax = abs(q.x);
+        if (pat == 0) { if (q.y < 0.34) c = p2; if (ax < 0.07 && q.y > 0.3) c = p3; if (q.z > 2.0) c = p3; }
+        else if (pat == 1) { float s = q.z * 0.8 + q.y * 1.5; if (s < 0.1) c = p2; if (s >= 0.1 && s < 0.32) c = p3; }
+        else if (pat == 2) { c = q.x > 0.0 ? p1 : p2; if (ax < 0.06) c = p3; }
+        else { c = mix(p2, p1, smoothstep(-1.4, 1.5, q.z)); if (q.z > 2.15) c = p3; }
+        if (q.z < -2.1 && q.y > 0.62) c = pat == 2 ? c : p2;
+        diffuseColor.rgb = c; }`);
+  };
+  return m;
+}
+function ownCar(team, driver, my) {
+  const body0 = OWN_BODY, look = { ...team, id: `own-${my.c1}${my.c2}${my.c3}`, primary: my.c1, secondary: my.c2, accent: my.c3, num: my.num };
+  if (!body0.glb) return buildCar({ ...look, glb: null }, driver);       // not loaded (yet): the built-in design in your colours
+  const built = buildCar({ ...body0, id: team.id, numMat: null, glb: body0.glb }, driver);
+  built.group.updateMatrixWorld(true);
+  const lm = lum(my.c1), ink = lm > 0.35 ? '#101114' : '#ffffff', hide = [];
+  built.body.traverse(n => {
+    if (!n.isMesh) return; const name = n.material?.name || '';
+    if (/paint/i.test(name)) n.material = ownPaint(my, n.matrixWorld.clone());
+    else if (/decal/i.test(name)) hide.push(n);
+    else if (body0.numMat && n.material === body0.numMat) n.material = numberMaterial(body0, driver, ink);
+  });
+  for (const n of hide) n.parent.remove(n);
+  return built;
+}
+export function buildCar(team, driver = null, my = null) {
+  if (my) return ownCar(team, driver, my);
   if (team.glb) {
     const group = new THREE.Group(), body = new THREE.Group();
     const model = team.glb.clone(true); body.add(model); group.add(body);
-    if (driver && team.numMat && driver.code !== NUM_ART[team.id].of && driver.num != null) {
+    if (driver && team.numMat && driver.code !== NUM_ART[team.id]?.of && driver.num != null) {
       const m = numberMaterial(team, driver);
       model.traverse(n => { if (n.isMesh && n.material === team.numMat) n.material = m; });
     }

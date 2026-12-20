@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=35">
+<link rel="stylesheet" href="./src/style.css?v=36">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -46,8 +46,10 @@
       <div id="contList"></div>
       <button class="tile" data-mode="1"><b>QUICK RACE</b><small>Straight to the grid · one race</small></button>
       <button class="tile" data-mode="0"><b>GRAND PRIX WEEKEND</b><small>Practice 1 · 2 · 3 · Qualifying · Sprint · Race</small></button>
-      <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>Every circuit · points carry over</small></button>
+      <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>5, 10 or 20 rounds · points carry over</small></button>
       <button class="tile" data-mode="3"><b>CAREER</b><small>Beat your teammate · earn offers from bigger teams</small></button>
+      <button class="tile" data-mode="4"><b>WATCH A RACE</b><small>Sit back · TV cameras · follow any driver</small></button>
+      <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, name and number</small></button>
       <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
   </section>
@@ -68,10 +70,20 @@
     <div id="driverPick"></div>
   </section>
 
+  <section id="scrMy" class="mscr hidden"><div class="myPanel">
+    <div id="myOn" class="seg"></div>
+    <label>MAIN COLOUR</label><div id="my_c1" class="sw12"></div>
+    <label>SECOND COLOUR</label><div id="my_c2" class="sw12"></div>
+    <label>DETAILS</label><div id="my_c3" class="sw12"></div>
+    <label>PATTERN</label><div id="myPat" class="seg"></div>
+    <div class="myName"><div><label for="myFirst">FIRST NAME</label><input id="myFirst" maxlength="12" autocomplete="off"></div><div><label for="myLast">LAST NAME</label><input id="myLast" maxlength="12" autocomplete="off"></div><div><label for="myNum">NUMBER</label><input id="myNum" inputmode="numeric" maxlength="2" autocomplete="off"></div></div>
+  </div></section>
+
   <section id="scrTrack" class="mscr hidden"><div id="trackCards" class="cards"></div></section>
 
   <section id="scrRace" class="mscr hidden"><div class="setGrid">
     <div class="setBox"><h4>RACE LENGTH</h4><div id="lapChoices" class="seg"></div><p id="lapNote"></p></div>
+    <div class="setBox hidden" id="roundBox"><h4>SEASON LENGTH</h4><div id="roundChoices" class="seg"></div><p>Rounds, starting from the circuit you picked.</p></div>
     <div class="setBox"><h4>RIVALS</h4><div id="diffChoices" class="seg"></div><p id="diffNote"></p></div>
     <div class="setBox"><h4>WEATHER</h4><div id="weatherChoices" class="seg"></div><p id="wxNote"></p></div>
     <div class="setBox"><h4>STARTING TYRE</h4><div id="tyreChoices" class="seg tyres"></div><p id="tyreNote"></p></div>
@@ -90,6 +102,7 @@
     <div class="setBox"><h4>SPEED UNITS</h4><div id="unitChoices" class="seg"></div><p></p></div>
     <div class="setBox"><h4>VIBRATION</h4><div id="buzzChoices" class="seg"></div><p>Buzz on kerbs, hits and lights out. Android phones only: iPhone browsers do not allow vibration.</p></div>
     <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
+    <div class="setBox"><h4>STEER WITH</h4><div id="steerChoices" class="seg"></div><p id="steerNote">Wheel, left and right buttons, or tilt the phone. Bluetooth controllers work too.</p></div>
     <div class="setBox"><h4>TOUCH WHEEL</h4><div id="wheelChoices" class="seg"></div><p>Quick reaches full lock with a smaller thumb movement.</p></div>
     <div class="setBox"><h4>CORNERING HELP</h4><div id="helpChoices" class="seg"></div><p>Touch controls only: the car turns in harder and slows itself when it is too fast for the corner.</p></div>
     <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
@@ -158,6 +171,7 @@
     <div class="ppFoot" id="ppFoot">1–4 or click · Q takes the suggested tyre</div>
   </div>
   <button id="limBtn" class="hidden"><i></i>PIT<br>LIMITER</button>
+  <div id="watchBar" class="hidden"><button id="watchPrev" aria-label="Car ahead">‹</button><span id="watchName"></span><button id="watchNext" aria-label="Car behind">›</button><button id="watchCam">CAM</button><button id="watchPause">II</button></div>
   <div id="camStrip" class="hidden"></div>
   <div id="nearL" class="near"></div><div id="nearR" class="near"></div>
   <div id="lights"><i></i><i></i><i></i><i></i><i></i></div>
@@ -168,6 +182,7 @@
   <div id="touch" class="hidden">
     <div class="tbar"><button data-act="pause">II</button><button data-act="cam">CAM</button><button data-act="pit">PIT</button></div>
     <!-- steering wheel: put a thumb on it and turn, like the real thing; it springs back to centre on release -->
+    <div id="lrBtns"><button data-key="ArrowLeft" aria-label="Steer left">◀</button><button data-key="ArrowRight" aria-label="Steer right">▶</button></div>
     <div id="wheelZone"></div>
     <div id="wheel" class="tleft"><svg viewBox="-100 -80 200 160" aria-label="Steering wheel">
       <path class="wGrip" d="M-96 -30 Q-100 -62 -70 -64 L-52 -64 L-44 -40 L-44 46 Q-46 66 -66 70 L-78 70 Q-98 66 -96 40 Z"/>
@@ -240,7 +255,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=74"></script>
+<script type="module" src="./src/main.js?v=75"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

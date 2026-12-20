@@ -1,6 +1,6 @@
 # Grand Prix Racing
 
-3D grand prix racing game: 22 cars (two per 2026 team), ten circuits (Silverlake, Monte Verde, Harbour, Desert Ridge, Lakeside Park, Alpine Ring, Neon Bay, Red Canyon, Coastal Run, Kingswood), start lights, AI rivals, lap timing.
+3D grand prix racing game: 22 cars (two per 2026 team), twenty circuits (Silverlake, Monte Verde, Harbour, Desert Ridge, Lakeside Park, Alpine Ring, Neon Bay, Red Canyon, Coastal Run, Kingswood, Emerald Park, Iron Valley, Dune City, Sakura Hills, Maple Creek, Highland Loop, Marina Nights, Palm Coast, Thunder Plains, Silver Pines), start lights, AI rivals, lap timing.
 
 ## Run
     cd ~/grand-prix-racing
@@ -12,7 +12,12 @@ Main menu → pick a mode (Quick race, Grand Prix weekend, Championship, Career)
 Enter / Next moves on, Esc / Back goes back; ← → change team. Options (graphics, sound, default camera, speed units, touch controls) are a separate screen from the main menu.
 Choices are remembered between visits.
 
+## My car
+Main menu → My car: three colours, four patterns, your name and number. The car uses the Audi model with its livery replaced, whichever team you drive for.
+
 ## Controls
+Options → Steer with: the on-screen wheel, left/right buttons, or tilting the phone (iPhones ask for permission).
+Controller: left stick or d-pad steers, right trigger gas, left trigger brake, A boost, X pit, Y camera, B look back, RB pit limiter, Start pause.
 On phones and tablets on-screen steering, pedals, boost, pit, camera and pause buttons appear (Options → Touch controls: Auto / On / Off).
 Touch steering: put a thumb anywhere in the lower left and slide sideways, or hold a grip and turn it like a real wheel. Options → Touch wheel: Smooth / Normal / Quick. Options → Cornering help (on by default, touch only): the car turns in harder and slows itself when it is too fast for the corner.
 W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
@@ -20,7 +25,8 @@ W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q 
 ## Weekend format
 Grand Prix weekend = Practice 1, 2 and 3 (3:00 each) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
 Leaving the track in practice/qualifying deletes that lap. "Quick race" skips straight to the race.
-"Championship" runs a full weekend at all ten circuits in turn (ten rounds) and carries the points between rounds.
+"Championship" runs a full weekend at 5, 10 or 20 circuits in turn, from the one you pick, and carries the points between rounds.
+"Watch a race" lets the game drive every car: ‹ › or ← → change the car you follow, CAM changes the camera.
 Weekends and championships are saved at the start and end of every session (up to five saves). CONTINUE in the main menu picks one up again.
 
 ## Race features
