@@ -14,7 +14,7 @@ Choices are remembered between visits.
 
 ## Controls
 On phones and tablets on-screen steering, pedals, boost, pit, camera and pause buttons appear (Options → Touch controls: Auto / On / Off).
-Touch steering: put a thumb anywhere in the lower left and slide sideways, or hold a grip and turn it like a real wheel. Options → Touch wheel: Smooth / Normal / Quick.
+Touch steering: put a thumb anywhere in the lower left and slide sideways, or hold a grip and turn it like a real wheel. Options → Touch wheel: Smooth / Normal / Quick. Options → Cornering help (on by default, touch only): the car turns in harder and slows itself when it is too fast for the corner.
 W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format

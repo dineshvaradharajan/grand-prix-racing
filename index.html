@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=34">
+<link rel="stylesheet" href="./src/style.css?v=35">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
@@ -91,6 +91,7 @@
     <div class="setBox"><h4>VIBRATION</h4><div id="buzzChoices" class="seg"></div><p>Buzz on kerbs, hits and lights out. Android phones only: iPhone browsers do not allow vibration.</p></div>
     <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
     <div class="setBox"><h4>TOUCH WHEEL</h4><div id="wheelChoices" class="seg"></div><p>Quick reaches full lock with a smaller thumb movement.</p></div>
+    <div class="setBox"><h4>CORNERING HELP</h4><div id="helpChoices" class="seg"></div><p>Touch controls only: the car turns in harder and slows itself when it is too fast for the corner.</p></div>
     <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
       <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
       <b>Q</b> pit request (cycles tyre) · <b>C</b> change camera · <b>B</b> look back · <b>R</b> reset to track · <b>P / Esc</b> pause · <b>M</b> mute
@@ -239,7 +240,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=73"></script>
+<script type="module" src="./src/main.js?v=74"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

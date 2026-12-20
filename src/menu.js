@@ -144,6 +144,7 @@ export function initMenu(api) {
     seg('buzzChoices', ['Off', 'On'], () => opts.buzz === false ? 0 : 1, set(i => { opts.buzz = i === 1; }));
     seg('touchChoices', ['Auto', 'On', 'Off'], () => opts.touch, set(i => { opts.touch = i; }));
     seg('wheelChoices', ['Smooth', 'Normal', 'Quick'], () => opts.wheel ?? 1, set(i => { opts.wheel = i; }));
+    seg('helpChoices', ['Off', 'On'], () => opts.help === false ? 0 : 1, set(i => { opts.help = i === 1; }));
   }
 
   function renderSummary() {

@@ -206,7 +206,7 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #touch button.down { background: rgba(255, 255, 255, .55); color: var(--ink); }
 .tbar { position: absolute; right: 18px; top: 200px; display: flex; flex-direction: column; gap: 8px; }
 .tbar button { width: 56px; height: 44px; font-size: 13px; }
-.tleft { position: absolute; left: 14px; bottom: 14px; }
+.tleft { position: absolute; left: max(26px, env(safe-area-inset-left)); bottom: 14px; }
 #wheelZone { position: absolute; left: 0; bottom: 0; width: 44%; height: 62%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #pitPanel, #skipForm, #limBtn { z-index: 2; }        /* tappable above the steering area */
 #wheel { width: 210px; height: 168px; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

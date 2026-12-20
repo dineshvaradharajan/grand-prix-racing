@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=20';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=13';
+import { initMenu } from './menu.js?v=14';
 import { DRIVERS, driverOf, shortName, fullName } from './drivers.js?v=10';
 import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
@@ -61,7 +61,7 @@ const CROWD = PHONE ? [1, 0.5, 0.2, 0][LIGHT] : 1;
 const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 
 const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
-  gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2, wheel: 1 };   // touch: 0 auto, 1 on, 2 off
+  gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2, wheel: 1, help: true };   // touch: 0 auto, 1 on, 2 off
 try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode }); } catch (e) { /* first run */ }
 const saveOpts = () => { try { localStorage.setItem('gp-opts', JSON.stringify(opts)); } catch (e) { /* private mode */ } };
 // Tyre compounds: g = dry grip, rate = how fast they wear (1 ≈ worn out after one race distance).
@@ -1828,6 +1828,16 @@ function updatePlayer(p, dt, live) {
   let brkIn = live && (keys.KeyS || keys.ArrowDown || keys.Space) ? 1 : 0;
   let sIn = live ? ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) : 0;
   if (live && wheelIn) sIn = wheelIn;                                  // on-screen steering wheel (analogue)
+  // Phones and tablets (Options → Cornering help): thumbs are less exact than keys, so the car turns in harder, and slows
+  // itself when it is going too fast to make the corner.
+  const help = live && !p.finished && opts.help !== false && touchOn();
+  if (help) {
+    if (p.v > aeroCornerSpeed(p.ti, 0.92 * grip * wl.front * (1 - 0.18 * wl.rear) * (0.67 + 0.33 * setupOf().w.aero), 999) + 0.5) { brkIn = 1; thr = 0; }
+    if (Math.abs(sIn) > 0.12 && p.v > 4) {                     // turning the right way: a hand to reach the line
+      const la = idx(p.ti + 3 + p.v / 9), a = clamp(wrapPi(Math.atan2(TX[la], TZ[la]) - p.th) * 2.2 - (p.d - LD[la]) * 0.07, -1, 1);
+      if (a * sIn > 0) sIn = Math.sign(sIn) * Math.min(1, Math.abs(sIn) + 0.35 * Math.abs(a));
+    }
+  }
   if (live && !p.finished) {
     if (A.brake && p.v > aeroCornerSpeed(p.ti, 0.8 * grip * wl.front * (1 - 0.18 * wl.rear) * (0.67 + 0.33 * setupOf().w.aero), 999) + 0.5) { brkIn = 1; thr = 0; }      // braking assist
     if (A.steer && p.v > 4) {                                                                            // steering assist: nudge towards the racing line
@@ -1869,7 +1879,7 @@ function updatePlayer(p, dt, live) {
   const su = setupOf();
   const mu = (p.onTrack ? latGrip(sp, dirty, su.w.aero) * grip : p.gravel ? 8 : 11) * (p.lock ? 0.35 : 1);
   const latAvail = mu * (brk ? 1 - su.b.turn * Math.max(0.35, p.brk) : 1);
-  p.th += p.steer * wl.front * (latAvail / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
+  p.th += p.steer * wl.front * (help ? 1.4 : 1) * (latAvail / Math.max(sp, 9)) * Math.min(1, sp / 4) * (vf >= 0 ? 1 : -1) * dt;
   if (wl.rear > 0.05 && p.onTrack) p.th += p.steer * wl.rear * (thr || brk ? 0.3 : 0.16) * dt;                              // no rear wing: the back comes round
   if (p.dmg.fw >= 0.45 && p.dmg.fw < 0.8 && sp > 15) p.th -= (p.fwSide || 1) * 0.012 * Math.min(1, sp / 60) * dt;            // half a front wing: pulls to the side that still has one
   if (spin > 0.3) p.th += p.steer * spin * 0.9 * dt;
@@ -2447,28 +2457,32 @@ function applyTouch() { $('touch').classList.toggle('hidden', !touchOn()); $('hu
 let wheelIn = 0;
 const wLeds = [...document.querySelectorAll('#wheel .wLeds circle')];
 {
-  const Z = $('wheelZone'), W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110, TRAVEL = [0.36, 0.27, 0.2];
+  const Z = $('wheelZone'), W = $('wheel'), svg = W.querySelector('svg'), LOCK = 110, TRAVEL = [0.32, 0.22, 0.16];
   let id = null, x0 = 0, y0 = 0, grip = 0, range = 50;
-  const set = k => { svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k) ** 1.2; };
-  Z.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });      // iOS: no magnifier, scrolling or tap delay
-  Z.addEventListener('pointerdown', e => {
-    e.preventDefault(); if (id !== null) return;
-    try { Z.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ }
-    const b = W.getBoundingClientRect(), off = (e.clientX - b.left - b.width / 2) / (b.width / 2);
-    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; range = Math.max(34, b.width * (TRAVEL[opts.wheel] ?? 0.27)); W.classList.add('held');
+  const set = k => { svg.style.transform = `rotate(${k * LOCK}deg)`; wheelIn = -Math.sign(k) * Math.abs(k); };
+  const down = (n, x, y) => {
+    const b = W.getBoundingClientRect(), off = (x - b.left - b.width / 2) / (b.width / 2);
+    id = n; x0 = x; y0 = y; range = Math.max(30, b.width * (TRAVEL[opts.wheel] ?? TRAVEL[1])); W.classList.add('held');
     grip = Math.abs(off) < 1.25 ? clamp(off * 1.8, -1, 1) : 0;                        // which side of the wheel is held
-  });
-  Z.addEventListener('pointermove', e => {
-    if (e.pointerId !== id) return;
-    e.preventDefault();
-    const dx = e.clientX - x0, dy = e.clientY - y0, up = clamp((Math.abs(dy) / (Math.abs(dx) + 1) - 1) / 0.8, 0, 1);   // mostly up or down: turning, not sliding
-    const turn = Math.sign(dy) * Math.max(0, Math.abs(dy) - 8) * grip * up;
-    let t = dx + turn;
+  };
+  const move = (x, y) => {
+    const dx = x - x0, dy = y - y0, up = clamp((Math.abs(dy) / (Math.abs(dx) + 1) - 1) / 0.8, 0, 1);   // mostly up or down: turning, not sliding
+    let t = dx + Math.sign(dy) * Math.max(0, Math.abs(dy) - 8) * grip * up;
     if (Math.abs(t) > range) { x0 += t - Math.sign(t) * range; t = Math.sign(t) * range; }
     set(t / range);
-  });
-  const end = e => { if (e.pointerId !== id) return; id = null; W.classList.remove('held'); set(0); };
-  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) Z.addEventListener(n, end);
+  };
+  const end = () => { id = null; W.classList.remove('held'); set(0); };
+  // fingers: touch events, which stay with the wheel until that finger lifts, whatever the other thumb does
+  const mine = e => [...e.changedTouches].find(t => t.identifier === id);
+  Z.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); const t = e.changedTouches[0]; if (id === null || ![...e.touches].some(q => q.identifier === id)) down(t.identifier, t.clientX, t.clientY); }, { passive: false });
+  Z.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); const t = mine(e); if (t) move(t.clientX, t.clientY); }, { passive: false });
+  for (const n of ['touchend', 'touchcancel']) Z.addEventListener(n, e => { if (mine(e)) end(); });
+  // mouse or pen (touch controls switched on on a computer)
+  // (some browsers hold back the first few pixels of a touchmove but not of the pointer, so fingers are read from both)
+  let pid = null;
+  Z.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { if (id === null) pid = e.pointerId; return; } if (id !== null) return; try { Z.setPointerCapture(e.pointerId); } catch (_) { /* not a real pointer */ } down('m', e.clientX, e.clientY); });
+  Z.addEventListener('pointermove', e => { if (id !== null && (e.pointerType === 'touch' ? e.pointerId === pid : id === 'm')) move(e.clientX, e.clientY); });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) Z.addEventListener(n, e => { if (e.pointerType !== 'touch' && id === 'm') end(); });
 }
 for (const b of $('touch').querySelectorAll('button')) {
   const k = b.dataset.key, act = b.dataset.act;
