@@ -1,7 +1,7 @@
 // Online duel: the connection to the other player. A small relay (server/) passes messages between the two phones.
 // Both run the same clock: `now()` is the host's clock, worked out from ping times, so lights and lap times agree.
 // Address of the relay. Empty = no server yet, and the duel is left out of the menu. (?duelserver=ws://localhost:8871 for tests.)
-const LIVE = '';
+const LIVE = 'wss://gp-duel.gp-duel-server.workers.dev';
 const test = new URLSearchParams(location.search).get('duelserver');
 export const DUEL_SERVER = test && /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(test) ? test : LIVE;
 const ABC = 'ABCDEFGHJKLMNPRSTUVWXYZ';                        // no I, O or Q

@@ -9,7 +9,7 @@ import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
 import { makeIntro } from './intro.js?v=4';
 import { makePitCrew } from './pitcrew.js?v=2';
-import { connect, cleanCode, DUEL_SERVER } from './net.js?v=1';
+import { connect, cleanCode, DUEL_SERVER } from './net.js?v=2';
 import { makeTrackside } from './trackside.js?v=11';
 
 // ───────────────────────── config ─────────────────────────

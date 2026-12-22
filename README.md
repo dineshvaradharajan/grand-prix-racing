@@ -91,5 +91,5 @@ Two players, one race, each on their own phone. One opens a room and sends the f
 Each phone drives its own car and sends its position 15 times a second through a small relay in `server/` (a Cloudflare Worker with one Durable Object per room; nothing is stored). Both run on one clock, so the lights go out together. There are no rivals, flags or safety cars in a duel, and it cannot be paused.
 
 - Test locally: `cd server && npm install && npm run dev`, then open the game with `?duelserver=ws://localhost:8871`.
-- Put it online: `cd server && npm run deploy`, then set `LIVE` in `src/net.js` to the `wss://` address it prints. While `LIVE` is empty the duel is hidden from the menu.
+- Put it online: `cd server && npm run deploy`, then set `LIVE` in `src/net.js` to the `wss://` address it prints (now `wss://gp-duel.gp-duel-server.workers.dev`). While `LIVE` is empty the duel is hidden from the menu.
 - If the game moves to another address, add it to `ORIGINS` in `server/src/index.js`.
