@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, WHEEL_RADIUS } from './car.js?v=22';
+import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, setCarArt, WHEEL_RADIUS } from './car.js?v=23';
 import { makeSky, makePost, makeParticles } from './fx.js?v=10';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu, sliders, SETUP } from './menu.js?v=20';
+import { initMenu, sliders, SETUP } from './menu.js?v=21';
 import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
 import { makeGhost } from './ghost.js?v=1';
 import { makeRadio } from './radio.js?v=10';
@@ -3267,7 +3267,8 @@ const TRACK_INFO = TRACKS.map(t => {
   return { len: curve.getLength(), pts: curve.getSpacedPoints(120).map(v => [v.x, v.z]) };
 });
 const menu = initMenu({
-  opts, TUNE0, applyPicture, record: name => ghost.record(name), fmt, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
+  opts, TUNE0, applyPicture, record: name => ghost.record(name), fmt,
+  art: { has: () => !!ls('gp-art'), set: async url => { await setCarArt(url); ls('gp-art', url); if (url && ls('gp-art') !== url) throw new Error('full'); } }, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
   setTrack, buildGrid, setWeather, showTyre: () => { if (player) player.tyre.comp = opts.tyre; }, start: startSeason,
   setDim: on => { menuDim = on; }, setSide: on => { menuSide = on; },
   duel: DUEL_SERVER ? { get d() { return duel; }, cleanCode, open: openDuel, leave: leaveDuel, start: startDuel, hi: sayHi, link: () => `${location.origin}${location.pathname}?duel=${duel.net.code}`,
@@ -3598,6 +3599,8 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
   boot(ONE_MODEL ? 'loading own car model only' : 'loading all car models'); loadTeamModels(onModel, TEAMS[opts.team], [SC_TEAM], ONE_MODEL, PHONE, CAR_TEX);
 });
 requestAnimationFrame(frame);
+// your own picture for My car, kept in this browser only
+if (ls('gp-art')) setCarArt(ls('gp-art')).then(() => { if (opts.my.on && opts.my.art && state === 'menu') buildGrid(); }, () => ls('gp-art', null));
 
 // small hook so the game can be driven from automated tests
 window.__gp = { ghost, get duel() { return duel; }, step: dt => step(dt), startWeekend, startCrash, crashOut, spinOut, place, get wheelIn() { return wheelIn; }, get watch() { return watch; }, watchCar, TRACKS, startReplay, endReplay, aiIncident, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

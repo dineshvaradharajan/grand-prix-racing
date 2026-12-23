@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=40">
+<link rel="stylesheet" href="./src/style.css?v=41">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v29';
+  const BUILD = 'v30';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
   // the time, and car models finishing in the background used to make that look like a crash.
@@ -51,7 +51,7 @@
       <button class="tile" data-mode="5"><b>TIME TRIAL</b><small>Alone on track · beat your ghost and the lap record</small></button>
       <button class="tile" data-mode="4"><b>WATCH A RACE</b><small>Sit back · TV cameras · follow any driver</small></button>
       <button class="tile hidden" id="duelBtn"><b>ONLINE DUEL</b><small>You against a friend, each on your own phone</small></button>
-      <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, name and number</small></button>
+      <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, picture, name and number</small></button>
       <button class="tile alt" id="tuneBtn"><b>TUNING</b><small>Car setup · grip · damage · tyre wear · rivals</small></button>
       <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
@@ -79,6 +79,9 @@
     <label>SECOND COLOUR</label><div id="my_c2" class="sw12"></div>
     <label>DETAILS</label><div id="my_c3" class="sw12"></div>
     <label>PATTERN</label><div id="myPat" class="seg"></div>
+    <label>YOUR PICTURE</label><div id="myArt" class="seg"></div>
+    <div class="artRow"><button id="artPick" class="ghost">CHOOSE A PICTURE</button><button id="artDel" class="ghost hidden">REMOVE</button><input id="artFile" type="file" accept="image/*" hidden></div>
+    <p id="artNote">Only you see this picture. It stays in this browser.</p>
     <div class="myName"><div><label for="myFirst">FIRST NAME</label><input id="myFirst" maxlength="12" autocomplete="off"></div><div><label for="myLast">LAST NAME</label><input id="myLast" maxlength="12" autocomplete="off"></div><div><label for="myNum">NUMBER</label><input id="myNum" inputmode="numeric" maxlength="2" autocomplete="off"></div></div>
   </div></section>
 
@@ -286,7 +289,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=81"></script>
+<script type="module" src="./src/main.js?v=82"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

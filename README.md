@@ -13,14 +13,22 @@ Enter / Next moves on, Esc / Back goes back; ← → change team. Options (graph
 Choices are remembered between visits.
 
 ## My car
-Main menu → My car: three colours, four patterns, your name and number. The car uses the Audi model with its livery replaced, whichever team you drive for.
+Main menu → My car: three colours, four patterns, your own picture (on the sides or all over), your name and number. The picture is kept in this browser only and is not sent to the other player in a duel. The car uses the Audi model with its livery replaced, whichever team you drive for.
+
+## Tuning
+Main menu → Tuning (also from the race settings). Car setup: rear wing, brake balance and aero balance, −50 to 50. Your car: tyre grip, downforce, brakes. Race: damage, tyre wear, rival aggression, safety car and flags, rival breakdowns. An online duel uses standard values apart from the car setup.
+Options → Picture: brightness, contrast, colour, sun height and direction.
+
+## Time trial, ghost and records
+Time trial: alone on track with fresh tyres and no damage, for as long as you like. The best lap at each circuit is saved in the browser with its path, and a see-through ghost drives it in practice, qualifying and time trials (Options → Ghost car).
+A lap counts for the record in a timed session, on a dry track, inside track limits, with grip, downforce and brakes at 100% or less.
 
 ## Controls
 Options → Steer with: the on-screen wheel, left/right buttons, or tilting the phone (iPhones ask for permission).
 Controller: left stick or d-pad steers, right trigger gas, left trigger brake, A boost, X pit, Y camera, B look back, RB pit limiter, Start pause.
 On phones and tablets on-screen steering, pedals, boost, pit, camera and pause buttons appear (Options → Touch controls: Auto / On / Off).
 Touch steering: put a thumb anywhere in the lower left and slide sideways, or hold a grip and turn it like a real wheel. Options → Touch wheel: Smooth / Normal / Quick. Options → Cornering help (on by default, touch only): the car turns in harder and slows itself when it is too fast for the corner.
-W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–4 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
+W/↑ throttle · S/↓ brake · A D/← → steer · Shift overtake boost · Q pit request (press again to change tyre / cancel; in the box: take the suggested tyre) · 1–5 pick tyre in the box · C camera (chase, far chase, cockpit, onboard, TV) · R reset to track · P pause · M mute
 
 ## Weekend format
 Grand Prix weekend = Practice 1, 2 and 3 (3:00 each) → Qualifying (3:30, sets the grid) → Sprint (a third of race distance, points 8–1) → Race (points 25–1).
@@ -31,13 +39,13 @@ Weekends and championships are saved at the start and end of every session (up t
 
 ## Race features
 - Weather: Dry, Wet, or Changeable (rain comes and goes; the track takes time to soak and to dry).
-- Tyres: Soft / Medium / Hard / Wet. Softs are quicker and wear faster; slicks lose a lot of grip in the wet. Worn tyres fall off a cliff past ~85%.
+- Tyres: Soft / Medium / Hard / Intermediate / Wet. The tyre walls on every car show the compound it is on. Intermediates are quickest on a damp track (about 20–75% wet), full wets above that. Softs are quicker and wear faster; slicks lose a lot of grip in the wet. Worn tyres fall off a cliff past ~85%.
 - Drivers: the full 2026 grid of 22 cars, two per team. You drive one and your teammate races as an AI car; teammates share a pit box (the second car waits behind if the box is busy). Points and the championship are per driver, with a constructors' table. Pick yours on the team screen; the other teams race with their lead driver. Names show in the standings, results and on the podium.
 - Team radio: your race engineer talks to you during the session: start report, position changes, gaps every other lap, tyre wear, rain, damage, penalties, track limits, safety car, pit stops, last lap and the result. Options → Team radio: Off, Text, or Voice (the browser's speech voice).
 - Damage: hitting the barriers or other cars damages the front wing, rear wing or floor (bars on the tyre diagram, and smoke or sparks when it's bad). Damage costs grip. Big wing damage brings a box call; a new nose or rear wing is fitted at the stop (adds a few seconds). A stop also patches up half of any floor damage. AI cars pick up damage too and pit for repairs.
 - Podium: after the race the top three drivers celebrate on the podium beside the start straight, with trophies, champagne, confetti and fireworks. Their cars are parked in front and the rest go back to the garages. Enter or RESULTS continues. Fireworks also go off over the finish line when you finish in the top three.
 - Cameras: Chase, Far chase, Cockpit, T-cam, TV, Nose and Helicopter. Press C to step through them (a list shows which one is on), the pause menu picks one directly, and holding B looks behind.
-- Pit stops: drive into the pit lane yourself. When your tyres are worn (or you've asked for a stop) a blue PIT ENTRY sign counts down the distance and shows which side to keep to; the entry is marked with chevrons, a dashed line and PIT IN on the tarmac. Once you're in you control the speed (gas and brake; the lane steers for you). Press L or the PIT LIMITER button to hold 80 km/h: without it you will be speeding (a 5 s penalty in a race). The car stops in your team's box (every team has its own garage with its colours, name and number, and yours has a yellow YOUR BOX marker and the crew waiting outside), and you pick the tyre (1–4, click/tap, or Q for the suggested one; it picks the suggestion after 6 s). The crew change the tyres and release you at the pit exit. Q on track still requests a stop in advance, and the car is then steered in automatically. AI cars pit for wear and weather.
+- Pit stops: drive into the pit lane yourself. When your tyres are worn (or you've asked for a stop) a blue PIT ENTRY sign counts down the distance and shows which side to keep to; the entry is marked with chevrons, a dashed line and PIT IN on the tarmac. Once you're in you control the speed (gas and brake; the lane steers for you). Press L or the PIT LIMITER button to hold 80 km/h: without it you will be speeding (a 5 s penalty in a race). The car stops in your team's box (every team has its own garage with its colours, name and number, and yours has a yellow YOUR BOX marker and the crew waiting outside), and you pick the tyre (1–5, click/tap, or Q for the suggested one; it picks the suggestion after 6 s). The crew change the tyres and release you at the pit exit. Q on track still requests a stop in advance, and the car is then steered in automatically. AI cars pit for wear and weather.
 - Safety car: may come out at random or after a heavy crash. No overtaking it (5 s penalty).
 - Penalties are lenient: the first offence of a race is only a warning, and you never get more than two 5 s penalties in a race, with no licence points or grid penalties. Touching the wall is not penalised.
 - FIA race control: every penalty, deleted lap and black-and-white flag appears in a blue stewards' box under the session banner, as on the broadcast.
@@ -45,7 +53,7 @@ Weekends and championships are saved at the start and end of every session (up t
 - Your car obeys the flags by itself: it keeps to the VSC speed, slows for yellow flags, and never passes another car under yellow, VSC or the safety car. In the pit lane the limiter comes on by itself; switch it off with L or the button and the speed is yours.
 - Track limits: five warnings (the fifth with the black-and-white flag) before a penalty; only the whole car past the kerb counts.
 - Career: start at any team, beat your teammate (qualifying and race head-to-head) and reach the team's target; at the end of each season bigger teams may offer you a seat. In career the top teams are quicker, your car included.
-- Car setup before each session: rear wing (low / medium / high: straight-line speed against corner grip) and brake balance (front / middle / rear). Locked by parc fermé from qualifying to the race.
+- Car setup before each session: rear wing (straight-line speed against corner grip), brake balance and aero balance. Locked by parc fermé from qualifying to the race.
 - In the race: a live delta to your best lap, an orange glow on the edge of the screen when a car is alongside or right behind, reaction time off the line, and a jump start (a fresh press of the gas after all five lights are on) is a 5 s penalty. Phones vibrate on kerbs, hits and lights out (Android only; iPhone browsers do not allow it).
 - Replay: the last 40 s of every session from trackside TV cameras or behind your car (WATCH REPLAY on the results screen).
 - Race summary: fastest lap, driver of the day, your places gained and your start reaction. Win the championship for fireworks and a radio call.
@@ -68,6 +76,7 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
 - `src/main.js` – track, physics, AI, HUD, touch controls, race flow
+- `src/ghost.js` – lap records and the ghost car
 - `src/menu.js` – the menu screens (main menu, setup steps, options)
 - `src/scenery.js` – trackside scenery: gravel traps, barriers and tyre walls, catch fences, brake boards, pit building, grandstands, bridge, trees, horizon
 - `src/fx.js` – sky with sun and clouds, post-processing (bloom, grade, speed blur), particles (spray, tyre smoke, dust, sparks)

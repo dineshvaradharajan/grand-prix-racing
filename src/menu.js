@@ -225,9 +225,27 @@ export function initMenu(api) {
       const el = $('my_' + k); el.innerHTML = '';
       for (const col of SWATCH) { const b = document.createElement('button'); b.style.background = col; b.ariaLabel = col; if (my[k] === col) b.className = 'on'; b.onclick = () => { my[k] = col; my.on = true; redo(); }; el.appendChild(b); }
     }
+    seg('myArt', ['Off', 'On the sides', 'All over'], () => api.art.has() ? my.art | 0 : 0, i => { if (i && !api.art.has()) { $('artFile').click(); return; } my.art = i; my.on = true; api.buildGrid(); });
+    $('artPick').textContent = api.art.has() ? 'CHANGE PICTURE' : 'CHOOSE A PICTURE'; $('artDel').classList.toggle('hidden', !api.art.has());
     $('myFirst').value = my.first; $('myLast').value = my.last; $('myNum').value = my.num;
   }
   const clean = (s, d) => s.replace(/[^\p{L} '\-]/gu, '').trim().slice(0, 12) || d;       // letters only: names are shown all over the game
+  // the picture is shrunk to 512 px here, and never leaves this browser
+  $('artPick').onclick = () => $('artFile').click();
+  $('artDel').onclick = async () => { await api.art.set(null); opts.my.art = 0; redo(); };
+  $('artFile').onchange = async e => {
+    const f = e.target.files[0], note = $('artNote'); e.target.value = ''; if (!f) return;
+    const url = URL.createObjectURL(f);
+    try {
+      const im = new Image(); im.src = url; await im.decode();
+      const k = Math.min(1, 512 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      let out = c.toDataURL('image/webp', 0.85); if (out.length > 900000) out = c.toDataURL('image/jpeg', 0.8);
+      await api.art.set(out); note.textContent = 'Only you see this picture. It stays in this browser.';
+    } catch (err) { note.textContent = err.message === 'full' ? 'This browser has no room to keep the picture: it lasts until you close the page.' : 'That file could not be read as a picture.'; if (err.message !== 'full') return; }
+    finally { URL.revokeObjectURL(url); }
+    opts.my.art ||= 1; opts.my.on = true; redo();
+  };
   $('myFirst').onchange = e => { opts.my.first = clean(e.target.value, 'Your'); opts.my.on = true; redo(); };
   $('myLast').onchange = e => { opts.my.last = clean(e.target.value, 'Name'); opts.my.on = true; redo(); };
   $('myNum').onchange = e => { opts.my.num = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 7)); opts.my.on = true; redo(); };

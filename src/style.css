@@ -602,3 +602,6 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 .sl small { letter-spacing: .01em; text-transform: none; }
 
 .card .rec { font-size: 13px; font-weight: 700; color: #ffd23c; margin-top: 4px; }
+
+.artRow { display: flex; gap: 8px; margin-top: 8px; } .artRow button { flex: 1; padding: 9px; font-size: 13px; }
+#artNote { margin: 6px 0 0; font-size: 12px; opacity: .7; }
