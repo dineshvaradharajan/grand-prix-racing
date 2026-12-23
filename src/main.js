@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, WHEEL_RADIUS } from './car.js?v=21';
+import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, WHEEL_RADIUS } from './car.js?v=22';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=16';
+import { initMenu } from './menu.js?v=17';
 import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
 import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
@@ -725,6 +725,11 @@ function lapCheck(c) {
   if (c.trace) c.trace.fill(-1);
   return true;
 }
+// The tyre walls carry the colour of the compound the car is on (again after a stop, or when the detailed model arrives).
+function showTyres(c) {
+  if (c.team.id === 'sc' || c.tyreOn === c.tyre.comp && c.tyreMesh === c.mesh) return;
+  c.tyreOn = c.tyre.comp; c.tyreMesh = c.mesh; setTyres(c.wheels, COMPS[c.tyre.comp].col);
+}
 function place(c, dt) {
   const R = c.rep, flip = R ? R.flip : c.crash?.flip || 0;
   c.mesh.position.set(c.x, 0.03 + (R ? R.y : c.crash?.y || 0) + (1 - Math.cos(flip)) * 0.5 + Math.abs(Math.sin(flip)) * 0.45, c.z); c.mesh.rotation.y = c.th; c.mesh.rotation.z = flip; c.body.rotation.z = c.roll;
@@ -733,10 +738,9 @@ function place(c, dt) {
     c.body.rotation.x = clamp(-c.acc * 0.00045, -0.012, 0.024);
     c.heat = clamp((c.heat || 0) + (c.acc < -18 ? 1.3 : -0.45) * dt, 0, 1);   // brake discs
   }
-  const spin = c.v * dt / WHEEL_RADIUS;
   const lost = R ? R.lost : c.lost || 0, bent = R ? R.bent : c.bent || 0;
   c.wheels.forEach((w, k) => {
-    w.mesh.rotation.x += bent >> k & 1 ? 0 : spin; if (w.front) w.pivot.rotation.y = c.steerVis + (bent >> k & 1 ? 0.35 : 0);
+    w.mesh.rotation.x += bent >> k & 1 ? 0 : c.v * dt / (w.r || WHEEL_RADIUS); if (w.front) w.pivot.rotation.y = c.steerVis + (bent >> k & 1 ? 0.35 : 0);
     w.pivot.visible = !(lost >> k & 1); w.pivot.rotation.z = bent >> k & 1 ? Math.sign(w.pivot.position.x) * 0.38 : 0;   // torn off / broken suspension
   });
   showWings(c, R ? R.wings : wingCode(c), !R && dt > 0);
@@ -1826,7 +1830,7 @@ function updateSC(dt) {
   c.v = c.v < vt ? Math.min(vt, c.v + 10 * dt) : Math.max(vt, c.v - 20 * dt);
   c.prog += c.v * dt / DS; sc.dist += c.v * dt;
   c.d += clamp(-c.d, -3 * dt, 3 * dt);
-  trackPos(c.prog, c.d, c);
+  trackPos(c.prog, c.d, c); c.steerVis = clamp(KAP[idx(c.prog)] * 2.7, -0.4, 0.4);
   // overtaking the safety car is a penalty
   if (!player.pit && !player.finished) {
     const g = relGap(c, player), ahead = g > 0;
@@ -3181,7 +3185,7 @@ function showBrief() {
   $('brTyres').innerHTML = COMPS.map((c, i) => `<button data-k="${i}">${i === brTyre ? '<em>RECOMMENDED</em>' : ''}<div class="ring" style="border-color:${c.col}">${c.l}</div><b>${c.n.toUpperCase()}</b>`
     + `<small>GRIP</small><div class="bar"><i style="width:${Math.round((c.g - 0.8) / 0.25 * 100)}%"></i></div>`
     + `<small>DURABILITY</small><div class="bar"><i style="width:${Math.round(Math.min(1, 0.6 / c.rate) * 100)}%"></i></div><p>${TYRE_NOTES[i]}</p></button>`).join('');
-  [...$('brTyres').children].forEach(b => b.onclick = () => { brTyre = +b.dataset.k; briefStep(1); });
+  [...$('brTyres').children].forEach(b => b.onclick = () => { brTyre = +b.dataset.k; if (player) player.tyre.comp = brTyre; briefStep(1); });
   // car setup: free in practice, locked by parc fermé once qualifying has started
   const locked = wk.full && !S.timed, seg = (key, list) => `<div class="suRow"><small>${key === 'wing' ? 'REAR WING' : 'BRAKE BALANCE'}</small><div class="suSeg">`
     + list.map((x, i) => `<button data-su="${key}" data-k="${i}" class="${(opts[key] ?? 1) === i ? 'on' : ''}" ${locked ? 'disabled' : ''}>${x.n}</button>`).join('')
@@ -3192,6 +3196,7 @@ function showBrief() {
   };
   drawSetup();
   show('results', false); show('hud', false); show('pause', false); show('brief', true);
+  if (player) player.tyre.comp = brTyre;                       // the car in the garage wears the tyre you pick
   briefStep(0);
 }
 function briefStep(k) {
@@ -3223,7 +3228,7 @@ const TRACK_INFO = TRACKS.map(t => {
 });
 const menu = initMenu({
   opts, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
-  setTrack, buildGrid, setWeather, start: startSeason,
+  setTrack, buildGrid, setWeather, showTyre: () => { if (player) player.tyre.comp = opts.tyre; }, start: startSeason,
   setDim: on => { menuDim = on; }, setSide: on => { menuSide = on; },
   duel: DUEL_SERVER ? { get d() { return duel; }, cleanCode, open: openDuel, leave: leaveDuel, start: startDuel, hi: sayHi, link: () => `${location.origin}${location.pathname}?duel=${duel.net.code}`,
     set(k, v) { duel.setup[k] = v; sayHi(); } } : null,
@@ -3498,6 +3503,7 @@ function frame(now) {
   if (state === 'loading') return;
   readPad(); if (duel?.net && duel.phase === 'race') sendCar(now);
   const sub = dt > 0.02 ? 2 : 1;
+  for (const c of cars) showTyres(c);
   if (replay) updateReplay(dt); else if (!garageView) for (let i = 0; i < sub; i++) step(dt / sub);
   if (replay) updateAudio(0, 0);
   else if (state !== 'menu' && state !== 'podium') { updateHUD(dt); updateMyBox(now / 1000); } else updateAudio(0, 0);

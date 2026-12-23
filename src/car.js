@@ -215,12 +215,55 @@ function findWings(model) {
   return w;
 }
 const OWN_WHEEL = /(^|_)sw_|steeringwheel|steering_wheel/i;   // the models' own steering wheel parts
+// The safety car's wheels are separate parts already: hang each one, whole, on its pivot. (Cutting them out by position
+// took pieces of the wheel arches along, which then turned with the wheel.) The brake calipers steer but do not spin.
+function wholeWheels(car) {
+  const all = [], box = new THREE.Box3();
+  car.traverse(n => { if (n.isMesh) { box.setFromObject(n); all.push({ n, name: n.material.name || '', c: box.getCenter(new THREE.Vector3()), s: box.getSize(new THREE.Vector3()) }); } });
+  const tyres = all.filter(o => /tyre/i.test(o.name));
+  if (tyres.length !== 4) return false;
+  tyres.sort((a, b) => Math.sign(b.c.z) - Math.sign(a.c.z) || b.c.x - a.c.x);      // front left, front right, rear left, rear right
+  for (const t of tyres) {
+    const r = t.s.y / 2, pivot = new THREE.Group(), spin = new THREE.Group();
+    pivot.position.copy(t.c); pivot.add(spin); car.add(pivot); pivot.userData.wheel = { front: t.c.z > 0, r }; car.updateMatrixWorld(true);
+    for (const o of all) if (o.s.y <= t.s.y * 1.02 && o.s.z <= t.s.z * 1.02 && o.s.x < 0.5 && Math.abs(o.c.x - t.c.x) < 0.25 && Math.hypot(o.c.y - t.c.y, o.c.z - t.c.z) < r * 0.6)
+      (/tyre|wheel|rotor/i.test(o.name) ? spin : pivot).attach(o.n);
+  }
+  return true;
+}
+// ───────────────────────── tyre markings ─────────────────────────
+// The coloured band and lettering on the tyre walls are painted into each model (one compound, for good). Here whatever is
+// painted on the tyre wall is recoloured to the compound the car is really on. One material per wheel part and colour,
+// shared by all cars of that model.
+const tyreMats = new WeakMap();
+function tyreMat(n, base, r, col) {
+  let m = tyreMats.get(n.geometry); if (!m) tyreMats.set(n.geometry, m = new Map());
+  const key = base.uuid + col; if (m.has(key)) return m.get(key);
+  const t = base.clone(), U = { toWheel: { value: n.matrix.clone() }, wallR: { value: r }, wallCol: { value: new THREE.Color(col) } };
+  t.customProgramCacheKey = () => 'tyrewall';
+  t.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 toWheel; varying vec3 vWheel;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWheel = (toWheel * vec4(position, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float wallR; uniform vec3 wallCol; varying vec3 vWheel;').replace('#include <color_fragment>', `#include <color_fragment>
+      { float q = length(vWheel.yz) / wallR, ink = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb = mix(diffuseColor.rgb, wallCol, step(0.72, q) * step(q, 0.985) * smoothstep(0.05, 0.22, ink)); }`);
+  };
+  m.set(key, t); return t;
+}
+export function setTyres(wheels, col) {
+  for (const w of wheels) w.mesh.traverse(n => {
+    if (!n.isMesh) return;
+    const base = n.userData.tyreBase ||= n.material;
+    if (!Object.hasOwn(base, 'onBeforeCompile') && !Array.isArray(base)) n.material = tyreMat(n, base, w.r || TYRE_R, col);
+  });
+}
 // The downloaded models have all four wheels merged into shared meshes (some are one mesh for the whole car), so
 // nothing could turn. This finds the four tyres from where the model touches the ground, moves the triangles inside
 // each tyre into its own part, and hangs each part on a pivot like the built-in car's: the pivot steers (fronts) and
 // the part inside it spins. The split parts share the model's vertex data; only new index lists are made.
 function splitWheels(car, cfg) {
   car.updateMatrixWorld(true);
+  if (cfg.id === 'sc' && wholeWheels(car)) return;
   const meshes = []; car.traverse(n => { if (n.isMesh && n.visible && n.geometry.attributes.position) meshes.push(n); });
   const v = new THREE.Vector3(), lows = [];
   for (const m of meshes) {
@@ -253,7 +296,7 @@ function splitWheels(car, cfg) {
   const parts = W.map(w => {
     const pivot = new THREE.Group(); pivot.position.set(w.cx, w.r, w.cz);
     const spin = new THREE.Group(); pivot.add(spin); car.add(pivot);
-    pivot.userData.wheel = { front: w.front }; return { spin };
+    pivot.userData.wheel = { front: w.front, r: w.r }; return { spin };
   });
   const inv = new THREE.Matrix4();
   car.updateMatrixWorld(true);
@@ -263,7 +306,8 @@ function splitWheels(car, cfg) {
       v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); which[i] = -1;
       for (let k = 0; k < 4; k++) {
         const w = W[k], dy = v.y - w.r, dz = v.z - w.cz;
-        if (Math.abs(v.x - w.cx) <= w.hw && dy * dy + dz * dz <= w.r * w.r * 1.1) { which[i] = k; break; }
+        const out = (v.x - w.cx) * Math.sign(w.cx);                 // the tyre wall bulges out past the contact patch, and nothing else is out there
+        if (out >= -w.hw && out <= w.hw + 0.12 && dy * dy + dz * dz <= w.r * w.r * 1.1) { which[i] = k; break; }
       }
     }
     const idx = g.index ? g.index.array : null, tris = idx ? idx.length : n, keep = [], wheel = [[], [], [], []];
@@ -486,20 +530,37 @@ function builtInNum(team, n) {
 // The paint is computed from the position on the car, so it needs no texture. Patterns: PATTERNS below.
 export const PATTERNS = ['Classic', 'Slash', 'Split', 'Fade'];
 const OWN_BODY = TEAMS.find(t => t.id === 'audi');
+// Your own picture on My car: a sticker on both sides, or laid over the whole car (my.art: 0 off, 1 sides, 2 all over).
+let artTex = null;
+const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); blank.needsUpdate = true;
+export function setCarArt(url) {
+  artTex?.dispose(); artTex = null;
+  if (!url) return Promise.resolve();
+  return new THREE.TextureLoader().loadAsync(url).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; artTex = t; });
+}
 function ownPaint(my, toCar) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.8, side: THREE.DoubleSide });
-  const U = { toCar: { value: toCar }, p1: { value: new THREE.Color(my.c1) }, p2: { value: new THREE.Color(my.c2) }, p3: { value: new THREE.Color(my.c3) }, pat: { value: my.pat | 0 } };
+  const U = { toCar: { value: toCar }, p1: { value: new THREE.Color(my.c1) }, p2: { value: new THREE.Color(my.c2) }, p3: { value: new THREE.Color(my.c3) }, pat: { value: my.pat | 0 },
+    art: { value: my.art && artTex || blank }, artOn: { value: my.art && artTex ? my.art : 0 }, artAsp: { value: artTex ? artTex.image.width / artTex.image.height : 1 } };
   m.customProgramCacheKey = () => 'ownpaint';
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 toCar; varying vec3 vCar;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = (toCar * vec4(position, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 p1, p2, p3; uniform int pat; varying vec3 vCar;').replace('#include <color_fragment>', `#include <color_fragment>
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 toCar; varying vec3 vCar, vCarN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = (toCar * vec4(position, 1.0)).xyz; vCarN = mat3(toCar) * normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 p1, p2, p3; uniform int pat, artOn; uniform sampler2D art; uniform float artAsp; varying vec3 vCar, vCarN;').replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 q = vCar, c = p1; float ax = abs(q.x);
         if (pat == 0) { if (q.y < 0.34) c = p2; if (ax < 0.07 && q.y > 0.3) c = p3; if (q.z > 2.0) c = p3; }
         else if (pat == 1) { float s = q.z * 0.8 + q.y * 1.5; if (s < 0.1) c = p2; if (s >= 0.1 && s < 0.32) c = p3; }
         else if (pat == 2) { c = q.x > 0.0 ? p1 : p2; if (ax < 0.06) c = p3; }
         else { c = mix(p2, p1, smoothstep(-1.4, 1.5, q.z)); if (q.z > 2.15) c = p3; }
         if (q.z < -2.1 && q.y > 0.62) c = pat == 2 ? c : p2;
+        if (artOn > 0) {
+          float sd = q.x > 0.0 ? -1.0 : 1.0; vec4 a = vec4(0.0); vec3 n = abs(normalize(vCarN));      // reads the right way round on both sides
+          if (artOn == 1) {
+            float h = min(0.55, 1.7 / artAsp); vec2 uv = vec2(sd * (q.z + 0.45) / (h * artAsp), (q.y - 0.5) / h) + 0.5;
+            if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))) && ax > 0.12 && n.x > 0.25) a = texture2D(art, uv);
+          } else a = texture2D(art, n.y > 0.8 ? vec2(q.x / (1.1 * artAsp), q.z / 1.1) : vec2(sd * q.z / (1.1 * artAsp), q.y / 1.1));
+          c = mix(c, a.rgb, a.a);
+        }
         diffuseColor.rgb = c; }`);
   };
   return m;
@@ -529,7 +590,7 @@ export function buildCar(team, driver = null, my = null) {
       model.traverse(n => { if (n.isMesh && n.material === team.numMat) n.material = m; });
     }
     const wheels = [];
-    model.traverse(n => { const w = n.userData.wheel; if (w) wheels.push({ pivot: n, mesh: n.children[0], front: w.front }); });
+    model.traverse(n => { const w = n.userData.wheel; if (w) wheels.push({ pivot: n, mesh: n.children[0], front: w.front, r: w.r }); });
     const drv = seatDriver(body, team, driver, team.seat || BUILT_IN_HEAD);
     return { group, body, wheels, wings: findWings(model), driver: drv, steerWheel: drv && mountWheel(body, team.seat || BUILT_IN_HEAD, team.swAt) };
   }

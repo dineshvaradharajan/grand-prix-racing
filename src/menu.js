@@ -131,7 +131,7 @@ export function initMenu(api) {
     });
     $('wxNote').textContent = WX_NOTES[opts.weather];
     seg('tyreChoices', COMPS.map(c => `<i style="border-color:${c.col}"></i>${c.n}`), () => opts.tyre, i => { opts.tyre = i; });
-    $('tyreNote').textContent = TYRE_NOTES[opts.tyre];
+    $('tyreNote').textContent = TYRE_NOTES[opts.tyre]; api.showTyre();
   }
 
   function renderAssist() {
