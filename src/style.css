@@ -284,7 +284,7 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 .ppHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .ppHead b { font-size: 24px; font-weight: 800; font-style: italic; }
 .ppHead span { font-size: 13px; font-weight: 800; letter-spacing: .12em; color: #7fc0ff; }
-#ppTyres { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#ppTyres { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 #ppTyres button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px 10px; cursor: pointer;
   background: rgba(255, 255, 255, .06); border: 2px solid transparent; border-radius: 8px; touch-action: none; }
 #ppTyres button:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
@@ -372,7 +372,7 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 .brInfo small { display: block; margin-bottom: 4px; }
 .brInfo b { font-size: 26px; font-style: italic; font-weight: 800; display: block; line-height: 1.1; }
 .brInfo span { font-size: 13px; opacity: .7; }
-.brTyres { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.brTyres { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .brTyres button { position: relative; text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 8px; padding: 14px 12px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .brTyres button:hover { border-color: rgba(255, 255, 255, .45); }
 .brTyres button.on { border-color: #fff; background: rgba(255, 255, 255, .12); }
@@ -578,3 +578,9 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #duCode { font-size: 30px !important; letter-spacing: .25em; padding: 2px 8px !important; user-select: text; -webkit-user-select: text; }
 #duInput { flex: 1; min-width: 0; height: 44px; box-sizing: border-box; font: inherit; font-size: 22px; font-weight: 800; letter-spacing: .25em; text-align: center; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); border-radius: 5px; user-select: text; -webkit-user-select: text; }
 #scrDuel button:disabled, #nextBtn:disabled { opacity: .4; cursor: default; }
+
+/* five tyre choices in one row; on a landscape phone the briefing keeps its buttons on screen */
+.seg.tyres { gap: 4px; }
+.seg.tyres button { flex: 1 1 auto; min-width: 0; padding: 11px 5px; gap: 5px; }
+.seg.tyres button i { width: 14px; height: 14px; border-width: 3px; }
+@media (max-height: 500px) { .suRow span { display: none; } #brSetup { margin-top: 4px; gap: 5px; } .suSeg button { padding: 5px 10px; } }

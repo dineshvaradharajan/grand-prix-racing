@@ -30,9 +30,9 @@ const TRACK_NOTES = [
   'A giant lap across the plains with a faraway hairpin.',
   'Cold air and tall trees. Rhythm is everything.',
 ];
-const DIFF_NOTES = ['Rivals give you room to learn.', 'A fair fight for most drivers.', 'Rivals push to the limit every lap.'];
+const DIFF_NOTES = ['A gentle start: rivals are slow in the corners.', 'Rivals give you room to learn.', 'A fair fight for most drivers.', 'Rivals push to the limit every lap.', 'Quicker than the car should go. Only for perfect laps.'];
 const WX_NOTES = ['Dry all race.', 'Rain may arrive and clear during the race.', 'Wet from the start: wet tyres advised.'];
-const TYRE_NOTES = ['Quickest, but wears fastest.', 'Balanced pace and life.', 'Slowest, lasts longest.', 'For a wet track only.'];
+const TYRE_NOTES = ['Quickest, but wears fastest.', 'Balanced pace and life.', 'Slowest, lasts longest.', 'For a damp or drying track.', 'For a soaked track only.'];
 const ASSIST_NOTES = {
   brake: 'Brakes for you before corners.',
   steer: 'Nudges the car towards the racing line.',
@@ -127,7 +127,7 @@ export function initMenu(api) {
     $('diffNote').textContent = DIFF_NOTES[opts.diff];
     seg('weatherChoices', WEATHERS, () => opts.weather, i => {
       opts.weather = i; api.setWeather();
-      if (i === 2 && opts.tyre !== 3) opts.tyre = 3; else if (i === 0 && opts.tyre === 3) opts.tyre = 1;
+      if (i === 2) opts.tyre = 4; else if (i === 0 && opts.tyre >= 3) opts.tyre = 1;
     });
     $('wxNote').textContent = WX_NOTES[opts.weather];
     seg('tyreChoices', COMPS.map(c => `<i style="border-color:${c.col}"></i>${c.n}`), () => opts.tyre, i => { opts.tyre = i; });

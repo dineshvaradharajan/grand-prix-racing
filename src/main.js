@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, WHEEL_RADIUS } from './car.js?v=22';
 import { makeSky, makePost, makeParticles } from './fx.js?v=9';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu } from './menu.js?v=17';
+import { initMenu } from './menu.js?v=18';
 import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
 import { makeRadio } from './radio.js?v=10';
 import { makePodium } from './podium.js?v=12';
@@ -26,7 +26,7 @@ const myEntry = () => ENTRIES.find(e => e.team === TEAMS[opts.team] && e.k === (
 const skillAt = i => 0.985 - i * 0.0045;
 // The circuits are drawn at this scale (layouts in TRACKS are in metres before scaling).
 const TRACK_SCALE = 1.35;
-const DIFFS = [{ n: 'Easy', k: 0.9 }, { n: 'Medium', k: 0.955 }, { n: 'Hard', k: 1.0 }];
+const DIFFS = [{ n: 'Very easy', k: 0.85 }, { n: 'Easy', k: 0.9 }, { n: 'Medium', k: 0.955 }, { n: 'Hard', k: 1.0 }, { n: 'Very hard', k: 1.03 }];
 // Phones and tablets start on Low graphics: High (2x resolution, 4096 shadows, MSAA) runs them out of memory.
 const PHONE = matchMedia('(pointer: coarse)').matches;
 // Phones load every car model with slimmed textures. The fallbacks below all switch themselves off again: each
@@ -61,18 +61,22 @@ const CAR_TEX = [[512, 256], [384, 192], [256, 128], [192, 96]][LIGHT];
 const CROWD = PHONE ? [1, 0.5, 0.2, 0][LIGHT] : 1;
 const ONE_MODEL = PHONE && !Q.has('allcars') && (Q.has('onecar') || lowMem);
 
-const opts = { team: 0, track: 0, laps: 3, diff: 1, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
+const opts = { team: 0, track: 0, laps: 3, diff: 2, mode: 0, weather: 0, tyre: 1, assist: { brake: false, steer: false, abs: true, tc: true, line: true },
   gfx: PHONE ? 0 : 2, sound: 1, cam: 0, units: 0, touch: 0, driver: 0, radio: 2, wheel: 1, help: true, steerBy: 0, rounds: 10,   // steerBy (touch): 0 wheel, 1 buttons, 2 tilt
   my: { on: false, c1: '#e10600', c2: '#ffffff', c3: '#111318', pat: 0, num: 7, first: 'Your', last: 'Name' } };   // touch: 0 auto, 1 on, 2 off
-try { const sv = JSON.parse(localStorage.getItem('gp-opts') || '{}'); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode, my: { ...opts.my, ...(sv.my || {}) } }); } catch (e) { /* first run */ }
+// Choices saved before there were five rival levels and an intermediate tyre: same choice, new number.
+const upgrade = sv => { if (sv.ver !== 2) { if (sv.diff !== undefined) sv.diff++; if (sv.tyre === 3) sv.tyre = 4; sv.ver = 2; } return sv; };
+try { const sv = upgrade(JSON.parse(localStorage.getItem('gp-opts') || '{}')); Object.assign(opts, sv, { assist: { ...opts.assist, ...(sv.assist || {}) }, mode: opts.mode, my: { ...opts.my, ...(sv.my || {}) } }); } catch (e) { /* first run */ }
 const saveOpts = () => { try { localStorage.setItem('gp-opts', JSON.stringify(opts)); } catch (e) { /* private mode */ } };
 // Tyre compounds: g = dry grip, rate = how fast they wear (1 ≈ worn out after one race distance).
 const COMPS = [
   { n: 'Soft', l: 'S', col: '#ff3b30', g: 1.035, rate: 1.6 }, { n: 'Medium', l: 'M', col: '#ffd23c', g: 1, rate: 1.05 },
-  { n: 'Hard', l: 'H', col: '#f2f2f2', g: 0.97, rate: 0.75 }, { n: 'Wet', l: 'W', col: '#3ab7ff', g: 0.88, rate: 1 }];
+  { n: 'Hard', l: 'H', col: '#f2f2f2', g: 0.97, rate: 0.75 },
+  { n: 'Inter', l: 'I', col: '#35d05a', g: 0.93, rate: 1 }, { n: 'Wet', l: 'W', col: '#3ab7ff', g: 0.88, rate: 1 }];
+const INTER = 3, WET = 4, rainTyre = k => k >= INTER;
 // Tyre temperature windows (°C): full grip inside, less when cold or overheating. heat: how fast each compound warms.
-const TWIN = [{ lo: 85, hi: 105, heat: 1.12 }, { lo: 90, hi: 110, heat: 1 }, { lo: 95, hi: 115, heat: 0.9 }, { lo: 45, hi: 70, heat: 0.85 }];
-const BLANKET = [70, 70, 70, 50];                  // fitted straight from the tyre blankets
+const TWIN = [{ lo: 85, hi: 105, heat: 1.12 }, { lo: 90, hi: 110, heat: 1 }, { lo: 95, hi: 115, heat: 0.9 }, { lo: 60, hi: 88, heat: 0.92 }, { lo: 45, hi: 70, heat: 0.85 }];
+const BLANKET = [70, 70, 70, 60, 50];                  // fitted straight from the tyre blankets
 // Pit lane, in track samples relative to the start line: auto = where the car is taken over, in/out = speed-limited lane, box = where it stops.
 const PIT = { auto: -80, in: -50, box: -15, out: 35, end: 48, side: 1, d: HW + 6, v: 22, gap: 3.4 };   // gap: samples between team boxes (~10 m)
 const crewsOut = [];                               // crews still animating after their car has left
@@ -98,7 +102,8 @@ function wingLoss(c, v) {
 function gripOf(c) {
   const k = COMPS[c.tyre.comp], w = c.tyre.wear;
   const wear = 1 - 0.12 * w * w - Math.max(0, w - 0.85) * 1.4;
-  const water = c.tyre.comp === 3 ? 1 - 0.1 * wx.wet : 1 - 0.42 * wx.wet;
+  // on a damp track (20–75% wet) the intermediate is quickest; below that slicks, above it full wets
+  const water = c.tyre.comp === WET ? 1 - 0.1 * wx.wet : c.tyre.comp === INTER ? 1 - 0.22 * wx.wet * wx.wet : 1 - 0.42 * wx.wet;
   const d = c.dmg, dmg = !d ? 1 : c.isPlayer ? 1 - 0.1 * d.fw - 0.12 * d.floor - 0.06 * d.rw : 1 - 0.3 * d.fw - 0.12 * d.floor - 0.18 * d.rw;   // (the player's wings: see wingLoss)
   return k.g * wear * water * dmg * tempGrip(c);
 }
@@ -664,7 +669,7 @@ function buildGrid(kind = 'menu') {
     const skill = isP ? 1 : (menu ? 0.9 : wk.skill[e.id]) * (spread ? 1 + (Math.random() - 0.5) * 0.016 : 1);
     const c = newCar(t, prog, lane, isP, skill, e);
     c.slotProg = prog; c.slotLane = lane;
-    c.tyre.comp = isP ? opts.tyre : wx.wet > 0.4 ? 3 : [0, 1, 1, 2][Math.floor(Math.random() * 4)];
+    c.tyre.comp = isP ? opts.tyre : wetTyre() >= 0 ? wetTyre() : [0, 1, 1, 2][Math.floor(Math.random() * 4)];
     cars.push(c); if (isP) player = c;
   });
   camTh = player.th; raceT = 0;
@@ -1036,8 +1041,13 @@ function damageRadio(part, a, b) {
 const smooth = t => t * t * (3 - 2 * t);
 const boxAt = team => PIT.box + (TEAMS.indexOf(team) - (TEAMS.length - 1) / 2) * PIT.gap;   // one box per team along the lane
 // The tyre the pit wall suggests: wets in the wet, otherwise the hardest one that still makes sense for the laps left.
+// Which rain tyre the track asks for, looking a little ahead (rain building or easing off): inter, wet, or -1 for slicks.
+function wetTyre() {
+  const w = wx.target > 0.5 ? Math.max(wx.wet, wx.target * 0.95) : wx.wet - 0.15;
+  return w > 0.75 ? WET : w > 0.2 ? INTER : -1;
+}
 function recTyre(c) {
-  if (wx.wet > 0.45 || wx.target > 0.6) return 3;
+  if (wetTyre() >= 0) return wetTyre();
   if (timed()) return 0;
   const left = (sessLaps - c.lapCount - 1) / Math.max(1, sessLaps);
   const k = left > 0.55 ? 2 : left > 0.25 ? 1 : 0;
@@ -1223,17 +1233,18 @@ function inPitEntry(c) {
 // Two different dry compounds in a dry race, unless wets were used. Applies in the race (not the sprint), 5+ laps.
 const twoCompRule = () => !duel && sess === 'race' && !timed() && sessLaps >= 5;
 const usedDry = c => { const u = c.used || new Set(); return [0, 1, 2].filter(k => u.has(k)).length; };
-const needsSecond = c => twoCompRule() && !(c.used && c.used.has(3)) && usedDry(c) < 2;
+const needsSecond = c => twoCompRule() && !(c.used && (c.used.has(INTER) || c.used.has(WET))) && usedDry(c) < 2;
 function aiPitChoice(c) {
-  const left = sessLaps - c.lapCount - 1, wet = wx.wet > 0.45, onWets = c.tyre.comp === 3;
+  const left = sessLaps - c.lapCount - 1, rec = wetTyre(), wet = rec >= 0, onWets = rainTyre(c.tyre.comp);
   if (left < 1) return -1;
-  if (wet && !onWets && wx.target > 0.5) return 3;
-  if (c.dmg.fw > 0.35 || c.dmg.rw > 0.5) return wet ? 3 : left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0;
+  if (wet && !onWets && wx.target > 0.5 && wx.wet > 0.25) return rec;
+  if (c.tyre.comp === INTER && rec === WET && wx.wet > 0.8) return WET;                // too much water for the inters
+  if (c.dmg.fw > 0.35 || c.dmg.rw > 0.5) return wet ? rec : left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0;
   if (!wet && onWets && wx.wet < 0.25 && wx.target < 0.5) return left > sessLaps / 2 ? 1 : 0;
   const worn = c.tyre.wear > (sc || vsc ? 0.45 : 0.72);
   const other = k => needsSecond(c) && k === c.tyre.comp ? (k === 2 ? 1 : k === 1 ? (left > sessLaps / 3 ? 2 : 0) : 1) : k;
   if (!worn && !wet && needsSecond(c) && left <= Math.max(2, Math.round(sessLaps * 0.3))) return other(left > sessLaps / 3 ? 2 : 1);   // must stop
-  return worn && !onWets ? other(left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0) : worn ? 3 : -1;
+  return worn && !onWets ? other(left > sessLaps / 2 ? 2 : left > 1 ? 1 : 0) : worn ? (wet ? rec : INTER) : -1;
 }
 // ───────────────────────── tyre temperatures ─────────────────────────
 // Four tyres, front-left, front-right, rear-left, rear-right. Each one heats from rolling, cornering (the outside
@@ -1266,7 +1277,7 @@ const avgTemp = c => { const T = temps(c); return (T[0] + T[1] + T[2] + T[3]) / 
 // Tyre wear: COMPS.rate = 1 means worn out after one race distance; wets on a dry track and locked wheels eat them faster.
 function wearTyres(c, dt) {
   const k = COMPS[c.tyre.comp], dist = clamp(raceLaps(), 3, 22) * TRACK_LEN;   // in long races a soft lasts ~14 laps, a hard ~29
-  const f = (c.tyre.comp === 3 ? 1 + 2.5 * (1 - wx.wet) : 1) * (c.lock ? 4 : 1) * (1 + 0.03 * Math.max(0, avgTemp(c) - TWIN[c.tyre.comp].hi));   // overheating eats them
+  const f = (c.tyre.comp === WET ? 1 + 2.5 * (1 - wx.wet) : c.tyre.comp === INTER ? 1 + 1.8 * Math.max(0, 1 - 2 * wx.wet) : 1) * (c.lock ? 4 : 1) * (1 + 0.03 * Math.max(0, avgTemp(c) - TWIN[c.tyre.comp].hi));   // overheating eats them
   c.tyre.wear = Math.min(1, c.tyre.wear + k.rate * f * Math.abs(c.v) * dt / dist);
 }
 
@@ -1342,7 +1353,7 @@ function redFlag(why) {
     box.appendChild(b);
   });
   show('redFlag', true); showMsg('RED FLAG', 3, true);
-  const left = Math.max(1, sessLaps - player.lapCount - 1), rec = wx.wet > 0.5 ? 3 : left >= 15 ? 2 : left >= 6 ? 1 : 0;
+  const left = Math.max(1, sessLaps - player.lapCount - 1), rec = wetTyre() >= 0 ? wetTyre() : left >= 15 ? 2 : left >= 6 ? 1 : 0;
   red.rec = rec;
   radio.clear();                                            // the red flag call replaces any chatter
   say('red', [['ENG', 'Red flag, red flag. The race is stopped. Slow down and come into the pit lane.'], ['DRV', 'Copy. Is everyone OK?'],
@@ -1362,7 +1373,7 @@ function endRed() {
   if (red.comp !== p.tyre.comp || p.tyre.wear > 0.15) p.tyre = { comp: red.comp, wear: 0 };
   for (const c of cars) {
     if (c.dnf) { c.gone = true; c.mesh.visible = false; continue; }
-    if (!c.isPlayer && c.tyre.wear > 0.3) c.tyre = { comp: wx.wet > 0.5 ? 3 : c.tyre.comp === 0 ? 1 : c.tyre.comp, wear: 0 };
+    if (!c.isPlayer && c.tyre.wear > 0.3) c.tyre = { comp: wetTyre() >= 0 ? wetTyre() : c.tyre.comp === 0 ? 1 : c.tyre.comp, wear: 0 };
   }
   const comp = p.tyre.comp;
   red = null; show('redFlag', false);
@@ -1382,7 +1393,7 @@ const stintLaps = (k, wear = 0) => Math.max(0, Math.floor((0.72 - wear) * clamp(
 const lapNow = p => Math.max(1, p.lapCount + 1);                      // the lap we are on, 1-based
 const stratOn = () => sess !== 'quali' && !SESS[sess].fp && !timed() && sessLaps >= 3 && state === 'race';
 function makePlan(p) {
-  const now = lapNow(p), rem = sessLaps - now + 1, cur = p.tyre.comp, wet = wx.wet > 0.4 || cur === 3;
+  const now = lapNow(p), rem = sessLaps - now + 1, cur = p.tyre.comp, wet = wx.wet > 0.4 || rainTyre(cur);
   if (wet || rem <= 1) return null;
   const curLeft = stintLaps(cur, p.tyre.wear);
   if (curLeft >= rem && !needsSecond(p)) return { stops: 0 };
@@ -2469,7 +2480,7 @@ function updatePitPanel() {
     : P.ph === 'box' ? (P.comp === null ? `CHOOSE TYRES · ${Math.max(0, Math.ceil(6 - P.wait))}` : P.repair ? 'TYRES + NEW WING' : 'CHANGING TYRES') : 'RELEASED';
   $('ppStatus').textContent = st;
   $('ppBar').firstElementChild.style.width = (P.ph === 'box' && P.comp !== null ? (1 - P.t / P.total) * 100 : P.ph === 'out' ? 100 : 0) + '%';
-  $('ppFoot').textContent = !P.lim && P.ph !== 'box' ? 'PIT LIMITER OFF · PRESS L OR THE LIMITER BUTTON' : P.ph === 'out' ? `STOP TIME ${P.total.toFixed(1)}s · LIMITER ON UNTIL THE EXIT LINE` : P.comp === null ? '1–4 or click · Q takes the suggested tyre' : 'PIT LIMITER ON';
+  $('ppFoot').textContent = !P.lim && P.ph !== 'box' ? 'PIT LIMITER OFF · PRESS L OR THE LIMITER BUTTON' : P.ph === 'out' ? `STOP TIME ${P.total.toFixed(1)}s · LIMITER ON UNTIL THE EXIT LINE` : P.comp === null ? '1–5 or click · Q takes the suggested tyre' : 'PIT LIMITER ON';
 }
 // Approaching the pit entry with a reason to stop (or a stop requested): show which side and how far.
 function updatePitHint() {
@@ -2486,7 +2497,7 @@ function updatePitHint() {
 }
 addEventListener('keydown', e => {
   if (!player?.pit || player.pit.comp !== null) return;
-  const k = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  const k = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
   if (k >= 0) choosePitTyre(k);
 });
 
@@ -2606,14 +2617,14 @@ function saveProgress(i) {                         // i: the session to carry on
   else if (season && season.round < rounds() - 1) sv = { wk: null, season: { ...season, round: season.round + 1 }, track: roundTrack(season, season.round + 1) };
   if (sv) {                                        // (null: the weekend, or the whole championship, is over)
     sv.sid = sid; sv.at = Date.now();
-    sv.opts = { mode: opts.mode, team: opts.team, driver: opts.driver, laps: opts.laps, diff: opts.diff, weather: opts.weather };
+    sv.opts = { mode: opts.mode, team: opts.team, driver: opts.driver, laps: opts.laps, diff: opts.diff, weather: opts.weather, ver: 2 };
     saves.unshift(sv);
   }
   ls(SAVE, JSON.stringify(saves.slice(0, SAVE_MAX)));
 }
 function resumeProgress(sid) {
   const sv = loadSaves().find(v => v.sid === sid); if (!sv) return;
-  Object.assign(opts, sv.opts, { track: clamp(sv.track | 0, 0, TRACKS.length - 1) });
+  Object.assign(opts, upgrade({ ...sv.opts }), { track: clamp(sv.track | 0, 0, TRACKS.length - 1) });
   setTrack(opts.track); season = sv.season;
   if (sv.wk) wk = { ...sv.wk, grid: sv.wk.grid.map(id => ENTRIES.find(e => e.id === id)).filter(Boolean) };
   if (!sv.wk || wk.grid.length !== NCARS) newWeekend(true);
@@ -2645,7 +2656,7 @@ function startSeason() {
 // Two players, one race. Each phone drives its own car and tells the other where it is 15 times a second; the other car is
 // drawn where it should be by now. Each phone decides about damage, retirement and finish time for its own car only.
 // Room: the host picks circuit, laps and weather. START → both build the track → both report ready → the lights, on one clock.
-const DUEL_V = 1, word = (s, d) => String(s ?? '').replace(/[^\p{L} '\-]/gu, '').trim().slice(0, 12) || d, int = (v, a, b, d) => Number.isFinite(+v) ? clamp(Math.round(+v), a, b) : d;
+const DUEL_V = 2, word = (s, d) => String(s ?? '').replace(/[^\p{L} '\-]/gu, '').trim().slice(0, 12) || d, int = (v, a, b, d) => Number.isFinite(+v) ? clamp(Math.round(+v), a, b) : d;
 const colour = (s, d) => /^#[0-9a-f]{6}$/i.test(s) ? s : d;
 const duelSetup = () => ({ track: opts.track, laps: [3, 5, 10].includes(opts.laps) ? opts.laps : 3, wx: opts.weather === 2 ? 2 : 0 });
 const duelUI = () => { if (state === 'menu') menu.duel(); };
@@ -2704,7 +2715,7 @@ function startDuel() {                               // host only
 }
 function runDuel() {
   const d = duel; Object.assign(d, { phase: 'race', mateReady: false, ready: false, startAt: 0, over: 0, opp: null, mateLobby: false, note: '' });
-  opts.mode = 1; opts.laps = d.setup.laps; opts.weather = d.setup.wx; opts.tyre = d.setup.wx === 2 ? 3 : opts.tyre === 3 ? 1 : opts.tyre; season = null;
+  opts.mode = 1; opts.laps = d.setup.laps; opts.weather = d.setup.wx; opts.tyre = d.setup.wx === 2 ? WET : rainTyre(opts.tyre) ? 1 : opts.tyre; season = null;
   if (replay) endReplay();
   if (TRACK !== TRACKS[d.setup.track]) setTrack(d.setup.track); opts.track = d.setup.track;
   beginPlay(); newWeekend(false); wk.grid = d.net.host ? [myEntry(), d.mate] : [d.mate, myEntry()];
@@ -2743,7 +2754,7 @@ function updateNet(c, dt) {
   const i = idx(m.a[5]); c.prog = m.a[5] + (vx * TX[i] + vz * TZ[i]) * age / DS; c.ti = idx(c.prog); locate(c);
   c.crash = m.y || m.f ? { y: num(m.y, 0, 30), flip: num(m.f, -60, 60), vx, vz, done: true } : null;
   c.dmg.fw = num(m.g?.[0], 0, 1); c.dmg.rw = num(m.g?.[1], 0, 1); c.fwSide = Math.sign(+m.sd || 0); c.lost = m.l & 15; c.bent = m.b & 15;
-  c.tyre.comp = int(m.c, 0, 3, 1); c.inPit = !!m.pit; c.pen = num(m.pen, 0, 60); c.lag = stale;
+  c.tyre.comp = int(m.c, 0, COMPS.length - 1, 1); c.inPit = !!m.pit; c.pen = num(m.pen, 0, 60); c.lag = stale;
 }
 function duelStep() {
   const d = duel, p = player, o = d.opp; if (state !== 'race' || d.over || !o) return;
@@ -3140,9 +3151,9 @@ function nextSession() {
 
 // ───────────────────────── between sessions: a slide, then the tyre choice ─────────────────────────
 const TYRE_NOTES = ['Most grip, wears fastest. Best for a single quick lap.', 'The all-rounder: good grip, lasts well.',
-  'Least grip until warm, lasts the longest.', 'For a wet track. Slow and overheats in the dry.'];
+  'Least grip until warm, lasts the longest.', 'For a damp or drying track.', 'For a soaked track. Slow and overheats in the dry.'];
 let brStep = 0, brTyre = 1;
-function recTyreFor(s) { return opts.weather === 2 ? 3 : SESS[s].timed || s === 'sprint' ? 0 : raceLaps() >= 10 ? 2 : 1; }
+function recTyreFor(s) { return opts.weather === 2 ? WET : SESS[s].timed || s === 'sprint' ? 0 : raceLaps() >= 10 ? 2 : 1; }
 function showBrief() {
   const s = wk.list[wk.i], S = SESS[s], me = myEntry();
   const laps = s === 'sprint' ? sprintLaps() : raceLaps();
@@ -3387,9 +3398,9 @@ function step(dt) {
         }
         p.tlCool = 1;
       } else p.tlCool -= dt;
-      if (!p.boxWarned && !p.wantPit && (p.tyre.wear > 0.8 || (wx.wet > 0.5 && p.tyre.comp !== 3) || (wx.wet < 0.2 && p.tyre.comp === 3 && wx.target < 0.5))) {
+      if (!p.boxWarned && !p.wantPit && (p.tyre.wear > 0.8 || (wx.wet > 0.4 && !rainTyre(p.tyre.comp)) || (wx.wet > 0.85 && p.tyre.comp === INTER && wx.target > 0.75) || (wx.wet < 0.2 && rainTyre(p.tyre.comp) && wx.target < 0.5))) {
         p.boxWarned = true; showMsg('BOX BOX', 2.2, true);
-        say('boxbox', [['ENG', wx.wet > 0.5 && p.tyre.comp !== 3 ? "It's raining hard. Box, box for wets." : p.tyre.comp === 3 ? 'Track is drying. Box, box for slicks.' : 'Box, box. Box, box. The tyres are finished.'], ['DRV', 'Copy.']], { prio: 3, cool: 40 });
+        say('boxbox', [['ENG', wx.wet > 0.4 && !rainTyre(p.tyre.comp) ? `The track is wet. Box, box for ${wetTyre() === WET ? 'full wets' : 'inters'}.` : wx.wet > 0.85 && p.tyre.comp === INTER ? 'Too much water for the inters. Box, box for full wets.' : rainTyre(p.tyre.comp) && wx.wet < 0.2 ? 'Track is drying. Box, box for slicks.' : 'Box, box. Box, box. The tyres are finished.'], ['DRV', 'Copy.']], { prio: 3, cool: 40 });
       }
     }
     if (!T) for (const c of cars) if (!c.finished && !c.net && c.prog >= sessLaps * N) { c.finished = true; c.finishT = raceT; }
