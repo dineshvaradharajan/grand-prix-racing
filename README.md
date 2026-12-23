@@ -13,7 +13,7 @@ Enter / Next moves on, Esc / Back goes back; ← → change team. Options (graph
 Choices are remembered between visits.
 
 ## My car
-Main menu → My car: three colours, four patterns, your own picture (on the sides or all over), your name and number. The picture is kept in this browser only and is not sent to the other player in a duel. The car uses the Audi model with its livery replaced, whichever team you drive for.
+Main menu → My car: three colours, four patterns, your own picture (on the sides or all over), your name and number. You can also put a picture on your helmet (both sides and the back) and on your race suit (chest and back). The pictures are kept in this browser only and are not sent to the other player in a duel. The car uses the Audi model with its livery replaced, whichever team you drive for.
 
 ## Tuning
 Main menu → Tuning (also from the race settings). Car setup: rear wing, brake balance and aero balance, −50 to 50. Your car: tyre grip, downforce, brakes. Race: damage, tyre wear, rival aggression, safety car and flags, rival breakdowns. An online duel uses standard values apart from the car setup.
@@ -76,7 +76,8 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
 - `src/main.js` – track, physics, AI, HUD, touch controls, race flow
-- `src/logos.js` – the team emblems in the menu (original drawings, not the teams' real logos)
+- `src/logos.js` – the team logos in the menu (pictures in `assets/logos/`)
+- `src/account.js` – the log in / sign up page
 - `src/ghost.js` – lap records and the ghost car
 - `src/menu.js` – the menu screens (main menu, setup steps, options)
 - `src/scenery.js` – trackside scenery: gravel traps, barriers and tyre walls, catch fences, brake boards, pit building, grandstands, bridge, trees, horizon
@@ -95,6 +96,14 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 - Cadillac: "2026 Cadillac MAC-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-cadillac-mac-26-95bcd37aa7c649779efc33b90b6c023e
 - Haas: "2026 Haas VF-26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-haas-vf-26-1f41e03886724bc6acd16c92402989bc
 - Audi: "2026 Audi R26" by Dave Love (https://sketchfab.com/Tyler_Dave) — CC BY 4.0 — https://sketchfab.com/3d-models/2026-audi-r26-32bf228264b047669b100b0f1b8769ac
+
+## Team logos
+The game is an unofficial fan game, not connected with any team. The logos are trademarks of their owners, cut from the files on Wikipedia: `Scuderia Ferrari HP logo 24.svg`, `McLaren logo (2026).svg`, `Red Bull Racing Logo 2026.svg`, `Mercedes-AMG Petronas F1 Team logo (2026).svg`, `Aston Martin Lagonda brand logo.svg`, `BWT Alpine F1 Team Logo.png`, `Atlassian Williams F1 Team logo.svg`, `VCARB F1 logo.svg`, `TGR Haas F1 Team Logo (2026).svg`, `Audif1.com logo17 (cropped).svg`, `Cadillac Formula 1 Team Logo (2025).svg`. To take one out, replace its file in `assets/logos/`.
+
+## Accounts
+Players sign up with a username and password before they can play (`src/account.js`, server part in `server/src/index.js`). The server keeps the username, a salted scrypt hash of the password and hashes of the log-ins (90 days, ten devices), one Durable Object per player. No email is asked for, so a forgotten password cannot be reset. Eight wrong passwords in a row lock the account for 15 minutes; one address gets ten tries a minute.
+Settings, saves, records and pictures belong to the browser, not to the account. Someone already logged in can play without a connection. The page only guards the way in: the game itself is a public web page.
+The account server is the same Worker as the duel relay, so deploy it first, then set `LIVE` in `src/account.js` to true. While it is false the game opens without a log-in.
 
 ## Online duel
 Two players, one race, each on their own phone. One opens a room and sends the four-letter code or the link, the other joins.

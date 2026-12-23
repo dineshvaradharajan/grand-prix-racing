@@ -1,5 +1,5 @@
 // Menu flow: a main menu, then one screen per setup step (team → circuit → race → assists), plus a separate options screen.
-import { teamLogo, CODES } from './logos.js?v=1';
+import { teamLogo, CODES } from './logos.js?v=2';
 const $ = id => document.getElementById(id);
 
 const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP', 'CAREER', 'WATCH A RACE', 'TIME TRIAL'];
@@ -228,25 +228,34 @@ export function initMenu(api) {
     }
     seg('myArt', ['Off', 'On the sides', 'All over'], () => api.art.has() ? my.art | 0 : 0, i => { if (i && !api.art.has()) { $('artFile').click(); return; } my.art = i; my.on = true; api.buildGrid(); });
     $('artPick').textContent = api.art.has() ? 'CHANGE PICTURE' : 'CHOOSE A PICTURE'; $('artDel').classList.toggle('hidden', !api.art.has());
+    for (const k of ['helmet', 'suit']) {
+      const url = api.gear.get(k), im = $(k + 'Img');
+      $(k + 'Pick').textContent = url ? 'CHANGE' : `${k.toUpperCase()} PICTURE`; $(k + 'Del').classList.toggle('hidden', !url); im.classList.toggle('hidden', !url); if (url) im.src = url; else im.removeAttribute('src');
+    }
     $('myFirst').value = my.first; $('myLast').value = my.last; $('myNum').value = my.num;
   }
   const clean = (s, d) => s.replace(/[^\p{L} '\-]/gu, '').trim().slice(0, 12) || d;       // letters only: names are shown all over the game
-  // the picture is shrunk to 512 px here, and never leaves this browser
-  $('artPick').onclick = () => $('artFile').click();
-  $('artDel').onclick = async () => { await api.art.set(null); opts.my.art = 0; redo(); };
-  $('artFile').onchange = async e => {
-    const f = e.target.files[0], note = $('artNote'); e.target.value = ''; if (!f) return;
-    const url = URL.createObjectURL(f);
-    try {
-      const im = new Image(); im.src = url; await im.decode();
-      const k = Math.min(1, 512 / Math.max(im.width, im.height)), c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      let out = c.toDataURL('image/webp', 0.85); if (out.length > 900000) out = c.toDataURL('image/jpeg', 0.8);
-      await api.art.set(out); note.textContent = 'Only you see this picture. It stays in this browser.';
-    } catch (err) { note.textContent = err.message === 'full' ? 'This browser has no room to keep the picture: it lasts until you close the page.' : 'That file could not be read as a picture.'; if (err.message !== 'full') return; }
-    finally { URL.revokeObjectURL(url); }
-    opts.my.art ||= 1; opts.my.on = true; redo();
-  };
+  // A picture from the player's device, shrunk to px here. It never leaves this browser.
+  function picture(id, px, set, added, removed) {
+    const file = $(id + 'File'), note = $(id + 'Note'), own = note.textContent;
+    $(id + 'Pick').onclick = () => file.click();
+    $(id + 'Del').onclick = async () => { await set(null); note.textContent = own; removed(); redo(); };
+    file.onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const url = URL.createObjectURL(f);
+      try {
+        const im = new Image(); im.src = url; await im.decode();
+        const k = Math.min(1, px / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/webp', 0.85); if (out.length > 900000) out = c.toDataURL('image/jpeg', 0.8);
+        await set(out); note.textContent = own;
+      } catch (err) { note.textContent = err.message === 'full' ? 'This browser has no room to keep the picture: it lasts until you close the page.' : 'That file could not be read as a picture.'; if (err.message !== 'full') return; }
+      finally { URL.revokeObjectURL(url); }
+      added(); opts.my.on = true; redo();
+    };
+  }
+  picture('art', 512, api.art.set, () => { opts.my.art ||= 1; }, () => { opts.my.art = 0; });
+  for (const k of ['helmet', 'suit']) picture(k, 256, u => api.gear.set(k, u), () => {}, () => {});
   $('myFirst').onchange = e => { opts.my.first = clean(e.target.value, 'Your'); opts.my.on = true; redo(); };
   $('myLast').onchange = e => { opts.my.last = clean(e.target.value, 'Name'); opts.my.on = true; redo(); };
   $('myNum').onchange = e => { opts.my.num = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 7)); opts.my.on = true; redo(); };
@@ -336,6 +345,7 @@ export function initMenu(api) {
     b.onclick = () => { opts.mode = +b.dataset.mode; step = 0; render(); };
   });
   $('myBtn').onclick = () => { step = 'my'; render(); };
+  $('outBtn').onclick = () => api.account.logout();
   $('optBtn').onclick = () => { step = 'opt'; render(); };
   $('backBtn').onclick = () => go(-1);
   $('nextBtn').onclick = () => go(1);

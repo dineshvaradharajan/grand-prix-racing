@@ -3,7 +3,7 @@
 // The top three wave and lift their trophies, champagne spray, confetti and fireworks; the camera starts down
 // in the crowd and rises to the balcony. All built in code.
 import * as THREE from 'three';
-import { suitMaterials, suitUV } from './suits.js?v=2';
+import { suitFor, helmetArt, suitUV } from './suits.js?v=3';
 
 
 export function makePodium({ scene, fx, canvasTex }) {
@@ -12,8 +12,8 @@ export function makePodium({ scene, fx, canvasTex }) {
 
   function person(team, driver, k) {
     const g = new THREE.Group();
-    const { torso: suit, arm: sleeve, leg: trim, glove } = suitMaterials(team);   // team race suit (src/suits.js)
-    const helm = new THREE.MeshStandardMaterial({ color: driver.helmet[0], roughness: 0.3, metalness: 0.1 });
+    const { torso: suit, arm: sleeve, leg: trim, glove } = suitFor(team, driver);   // team race suit (src/suits.js)
+    const pic = helmetArt(driver), helm = pic || new THREE.MeshStandardMaterial({ color: driver.helmet[0], roughness: 0.3, metalness: 0.1 });
     const visor = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.1, metalness: 0.6 });
     const stripe = new THREE.MeshStandardMaterial({ color: driver.helmet[1], roughness: 0.4 });
     const leg = suitUV(new THREE.CapsuleGeometry(0.11, 0.62, 4, 10));
@@ -22,7 +22,7 @@ export function makePodium({ scene, fx, canvasTex }) {
     // helmet in the driver's colours, with a dark visor and a stripe
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), helm); head.position.y = 1.74; head.scale.set(1, 1.05, 1.1); head.castShadow = true; g.add(head);
     const vis = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.1), visor); vis.position.set(0, 1.75, 0.15); g.add(vis);
-    const str = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 6, 24), stripe); str.position.y = 1.83; str.rotation.x = Math.PI / 2; g.add(str);
+    const str = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 6, 24), stripe); str.position.y = 1.83; str.rotation.x = Math.PI / 2; if (!pic) g.add(str);
     const arms = [];
     for (const sx of [-1, 1]) {
       const pivot = new THREE.Group(); pivot.position.set(sx * 0.3, 1.5, 0);

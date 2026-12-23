@@ -48,8 +48,9 @@ export const DRIVERS = {
 };
 export const SC_DRIVER = { first: 'Safety', last: 'Car', code: 'SC', nat: '', helmet: ['#ffffff', '#ffb300', '#111111'] };
 // Your own name and number (My car), worn by the driver you picked: { id, k, first, last, num }, or null.
+// gear: this driver wears your helmet and suit pictures (src/suits.js).
 let own = null;
-export function setOwnDriver(o) { own = o && DRIVERS[o.id]?.[o.k] ? { ...DRIVERS[o.id][o.k], ...o, code: o.last.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'YOU', nat: '' } : null; }
+export function setOwnDriver(o) { own = o && DRIVERS[o.id]?.[o.k] ? { ...DRIVERS[o.id][o.k], ...o, gear: true, code: o.last.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'YOU', nat: '' } : null; }
 export const driverOf = (team, k = 0) => own && own.id === team.id && own.k === k ? own : (DRIVERS[team.id] || [SC_DRIVER])[k] || DRIVERS[team.id][0];
 export const shortName = d => `${d.first[0]}. ${d.last}`;
 export const fullName = d => `${d.first} ${d.last}`;

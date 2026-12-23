@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=42">
+<link rel="stylesheet" href="./src/style.css?v=43">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v31';
+  const BUILD = 'v32';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
   // the time, and car models finishing in the background used to make that look like a crash.
@@ -38,9 +38,26 @@
   <div id="loadText">Loading…</div>
 </div>
 
+<!-- log in / sign up: in front of the game until somebody is logged in (src/account.js) -->
+<div id="login" class="screen hidden">
+  <div class="brand"><span>GRAND PRIX</span> RACING</div>
+  <form id="liForm" class="panel" novalidate>
+    <div class="seg"><button type="button" id="liIn">Log in</button><button type="button" id="liUp">Sign up</button></div>
+    <label for="liUser">USERNAME</label>
+    <input id="liUser" name="username" maxlength="16" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="liPass">PASSWORD</label>
+    <div class="liPw"><input id="liPass" name="password" type="password" maxlength="100" autocomplete="current-password"><button type="button" id="liShow" class="ghost">SHOW</button></div>
+    <p id="liErr" role="alert"></p>
+    <button id="liGo" class="go">LOG IN</button>
+    <p id="liHint"></p>
+  </form>
+  <p class="fan">Unofficial fan game. Team names and logos belong to their owners, who are not connected with it.</p>
+</div>
+
 <div id="menu" class="screen hidden">
   <!-- main menu -->
   <section id="scrMain" class="mscr">
+    <div id="who"><span id="whoName"></span><button id="outBtn">LOG OUT</button></div>
     <div class="brand"><span>GRAND PRIX</span> RACING</div>
     <div class="tiles">
       <div id="contList"></div>
@@ -81,7 +98,12 @@
     <label>PATTERN</label><div id="myPat" class="seg"></div>
     <label>YOUR PICTURE</label><div id="myArt" class="seg"></div>
     <div class="artRow"><button id="artPick" class="ghost">CHOOSE A PICTURE</button><button id="artDel" class="ghost hidden">REMOVE</button><input id="artFile" type="file" accept="image/*" hidden></div>
-    <p id="artNote">Only you see this picture. It stays in this browser.</p>
+    <p id="artNote" class="artNote">Only you see this picture. It stays in this browser.</p>
+    <label>HELMET AND SUIT</label>
+    <div class="artRow"><img id="helmetImg" class="artImg hidden" alt="Your helmet picture"><button id="helmetPick" class="ghost">HELMET PICTURE</button><button id="helmetDel" class="ghost hidden" aria-label="Remove the helmet picture">REMOVE</button><input id="helmetFile" type="file" accept="image/*" hidden></div>
+    <p id="helmetNote" class="artNote">On both sides and the back of the helmet.</p>
+    <div class="artRow"><img id="suitImg" class="artImg hidden" alt="Your suit picture"><button id="suitPick" class="ghost">SUIT PICTURE</button><button id="suitDel" class="ghost hidden" aria-label="Remove the suit picture">REMOVE</button><input id="suitFile" type="file" accept="image/*" hidden></div>
+    <p id="suitNote" class="artNote">On the chest and back of the race suit. See it best on the podium.</p>
     <div class="myName"><div><label for="myFirst">FIRST NAME</label><input id="myFirst" maxlength="12" autocomplete="off"></div><div><label for="myLast">LAST NAME</label><input id="myLast" maxlength="12" autocomplete="off"></div><div><label for="myNum">NUMBER</label><input id="myNum" inputmode="numeric" maxlength="2" autocomplete="off"></div></div>
   </div></section>
 
@@ -143,6 +165,7 @@
       <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
       <b>Q</b> pit request (cycles tyre) · <b>C</b> change camera · <b>B</b> look back · <b>R</b> reset to track · <b>P / Esc</b> pause · <b>M</b> mute
     </div></div>
+    <p class="fan wide">Unofficial fan game. Team names and logos belong to their owners, who are not connected with it.</p>
   </div></section>
 
   <footer id="mFoot" class="hidden">
@@ -289,7 +312,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=83"></script>
+<script type="module" src="./src/main.js?v=84"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

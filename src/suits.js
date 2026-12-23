@@ -22,9 +22,9 @@ const SUITS = {
 
 // Capsule UVs: u goes round the body starting at the front, v from bottom to top. With offset.x = 0.5 the
 // canvas centre (x = w/2) lands on the front, and the sides sit at x = w/4 and 3w/4.
-function tex(draw) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'); draw(g, 256, 256);
+function tex(draw, k = 1) {                                   // k: finer canvas, same drawing units
+  const c = document.createElement('canvas'); c.width = c.height = 256 * k;
+  const g = c.getContext('2d'); g.scale(k, k); draw(g, 256, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.offset.x = 0.5;
   return t;
@@ -39,7 +39,7 @@ function sideStripes(g, w, h, side, y0 = 0, y1 = h) {
 }
 const band = (g, w, col, y, hh) => { if (col) { g.fillStyle = col; g.fillRect(0, y, w, hh); } };
 
-function torsoTex(s) {
+function torsoTex(s, pic = null) {
   return tex((g, w, h) => {
     g.fillStyle = s.base; g.fillRect(0, 0, w, h);
     sideStripes(g, w, h, s.side, 40, h);
@@ -49,8 +49,9 @@ function torsoTex(s) {
     g.fillStyle = s.text; g.textAlign = 'center'; g.textBaseline = 'middle';
     let size = 30; g.font = `italic 900 ${size}px Arial, sans-serif`;
     while (g.measureText(s.name).width > 84 && size > 12) { size -= 2; g.font = `italic 900 ${size}px Arial, sans-serif`; }
-    g.fillText(s.name, w / 2, 96);
-  });
+    g.fillText(s.name, w / 2, pic ? 74 : 96);
+    if (pic) { stick(g, pic, w / 2, 142, 92, 108, 1.5); for (const x of [0, w]) stick(g, pic, x, 120, 104, 150, 1.5); }   // chest and back
+  }, pic ? 2 : 1);
 }
 function armTex(s) {
   return tex((g, w, h) => {
@@ -86,11 +87,45 @@ const cache = new Map();
 // Materials for one team's suit: { torso, arm, leg, glove }. Unknown teams fall back to their car colours.
 export function suitMaterials(team) {
   if (cache.has(team.id)) return cache.get(team.id);
-  const s = SUITS[team.id] || { name: team.name.toUpperCase(), base: team.primary, text: team.accent, collar: team.secondary, armSide: team.secondary, side: [[team.secondary, 12]], cuff: team.secondary, glove: team.secondary };
+  const s = suitOf(team);
   const m = map => new THREE.MeshStandardMaterial({ map, roughness: 0.6 });
   const mats = { torso: m(torsoTex(s)), arm: m(armTex(s)), leg: m(legTex(s)), glove: new THREE.MeshStandardMaterial({ color: s.glove, roughness: 0.8 }) };
   cache.set(team.id, mats);
   return mats;
+}
+const suitOf = team => SUITS[team.id] || { name: team.name.toUpperCase(), base: team.primary, text: team.accent, collar: team.secondary, armSide: team.secondary, side: [[team.secondary, 12]], cuff: team.secondary, glove: team.secondary };
+
+// Your own pictures on the helmet and the suit (My car), worn by the driver marked `gear` (src/drivers.js).
+const gear = { helmet: null, suit: null };
+let gearMats = {};
+export async function setGearArt(kind, url) {
+  let im = null;
+  if (url) { im = new Image(); im.src = url; await im.decode(); }
+  gear[kind] = im;
+  for (const m of Object.values(gearMats)) { m.map.dispose(); m.dispose(); }
+  gearMats = {};
+}
+// a picture centred on x, y and fitted into bw x bh; tall: how much the surface squeezes the canvas's height
+function stick(g, im, x, y, bw, bh, tall = 1) {
+  const k = Math.min(bw / im.width, bh / (im.height * tall)), w = im.width * k, h = im.height * k * tall;
+  g.drawImage(im, x - w / 2, y - h / 2, w, h);
+}
+// The suit for one driver: the team's, with your picture on the chest and back if it is yours.
+export function suitFor(team, driver) {
+  const s = suitMaterials(team); if (!driver?.gear || !gear.suit) return s;
+  return { ...s, torso: gearMats['suit' + team.id] ||= new THREE.MeshStandardMaterial({ map: torsoTex(suitOf(team), gear.suit), roughness: 0.6 }) };
+}
+// Your picture on both sides and the back of the helmet (the visor is at the front), or null for the plain one.
+export function helmetArt(driver) {
+  if (!driver?.gear || !gear.helmet) return null;
+  if (!gearMats.helmet) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;      // once round the ball; 0 = its right side, then front, left, back
+    const g = c.getContext('2d'); g.fillStyle = driver.helmet[0]; g.fillRect(0, 0, 512, 256);
+    for (const x of [0, 256, 384, 512]) stick(g, gear.helmet, x, 112, 118, 118);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+    gearMats.helmet = new THREE.MeshStandardMaterial({ map: t, roughness: 0.25, metalness: 0.1 });
+  }
+  return gearMats.helmet;
 }
 
 // A seated driver for the cockpit: helmet in the driver's colours, shoulders and arms in the team suit, gloves
@@ -116,10 +151,10 @@ function helmetMats(d) {
   return m;
 }
 export function makeCockpitDriver(team, driver) {
-  const g = geo(), s = suitMaterials(team), h = helmetMats(driver), grp = new THREE.Group();
+  const g = geo(), s = suitFor(team, driver), h = helmetMats(driver), pic = helmetArt(driver), grp = new THREE.Group();
   const add = (geom, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geom, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); grp.add(m); return m; };
-  add(g.helmet, h.base, 0, 0, 0).scale.set(1, 1.02, 1.12);
-  add(g.stripe, h.stripe, 0, 0.055, 0, Math.PI / 2).scale.set(0.93, 1.05, 1);
+  add(g.helmet, pic || h.base, 0, 0, 0).scale.set(1, 1.02, 1.12);
+  if (!pic) add(g.stripe, h.stripe, 0, 0.055, 0, Math.PI / 2).scale.set(0.93, 1.05, 1);
   add(g.visor, h.visor, 0, 0.0, 0.1, -0.15);
   add(g.hans, h.hans, 0, -0.14, -0.04);
   // reclined torso: shoulders under the helmet, hips forward and down

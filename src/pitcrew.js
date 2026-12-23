@@ -5,7 +5,7 @@
 // pulled off and carried away, new tyres pushed on, guns again, each gunner's hand up when his wheel is done,
 // car dropped, light to green, front jack man steps aside, everyone stands up.
 import * as THREE from 'three';
-import { suitMaterials, suitUV } from './suits.js?v=2';
+import { suitMaterials, suitUV } from './suits.js?v=3';
 
 let G = null;
 const geo = () => G || (G = {

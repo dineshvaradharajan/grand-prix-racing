@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { makeCockpitDriver } from './suits.js?v=2';
+import { makeCockpitDriver } from './suits.js?v=3';
 
 // To use a downloaded 3D model for a team, put the .glb in assets/cars/ and add
 //   model: 'assets/cars/<file>.glb'   (and flip: true if the car comes out facing backwards)

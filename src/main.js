@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, setCarArt, WHEEL_RADIUS } from './car.js?v=23';
+import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, setCarArt, WHEEL_RADIUS } from './car.js?v=24';
 import { makeSky, makePost, makeParticles } from './fx.js?v=10';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu, sliders, SETUP } from './menu.js?v=22';
-import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
+import { initMenu, sliders, SETUP } from './menu.js?v=23';
+import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=12';
 import { makeGhost } from './ghost.js?v=1';
-import { makeRadio } from './radio.js?v=10';
-import { makePodium } from './podium.js?v=12';
+import { makeRadio } from './radio.js?v=11';
+import { makePodium } from './podium.js?v=13';
 import { makeIntro } from './intro.js?v=4';
-import { makePitCrew } from './pitcrew.js?v=2';
+import { makePitCrew } from './pitcrew.js?v=3';
+import { setGearArt } from './suits.js?v=3';
+import { makeAccount } from './account.js?v=1';
 import { connect, cleanCode, DUEL_SERVER } from './net.js?v=2';
 import { makeTrackside } from './trackside.js?v=11';
 
@@ -3268,7 +3270,9 @@ const TRACK_INFO = TRACKS.map(t => {
 });
 const menu = initMenu({
   opts, TUNE0, applyPicture, record: name => ghost.record(name), fmt,
-  art: { has: () => !!ls('gp-art'), set: async url => { await setCarArt(url); ls('gp-art', url); if (url && ls('gp-art') !== url) throw new Error('full'); } }, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
+  art: { has: () => !!ls('gp-art'), set: async url => { await setCarArt(url); ls('gp-art', url); if (url && ls('gp-art') !== url) throw new Error('full'); } },
+  gear: { get: k => ls('gp-art-' + k), set: async (k, url) => { await setGearArt(k, url); ls('gp-art-' + k, url); if (url && ls('gp-art-' + k) !== url) throw new Error('full'); } },
+  account: { logout: () => { account.logout(); askLogin(); } }, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS, saveOpts,
   setTrack, buildGrid, setWeather, showTyre: () => { if (player) player.tyre.comp = opts.tyre; }, start: startSeason,
   setDim: on => { menuDim = on; }, setSide: on => { menuSide = on; },
   duel: DUEL_SERVER ? { get d() { return duel; }, cleanCode, open: openDuel, leave: leaveDuel, start: startDuel, hi: sayHi, link: () => `${location.origin}${location.pathname}?duel=${duel.net.code}`,
@@ -3567,8 +3571,16 @@ show('loading', false); toMenu(); boot('menu shown');
 // opening titles over the grid (any key skips); ?nointro leaves them out
 const intro = makeIntro();
 const invited = DUEL_SERVER && cleanCode(Q.get('duel'));                  // opened from a friend's link: straight to the duel page
-if (invited) { menu.duel(true, '', invited); history.replaceState(null, '', location.pathname); }
-else if (!Q.has('nointro')) { show('menu', false); intro.start(() => show('menu', true)); }
+// nobody gets past the log-in page without an account (src/account.js); after it, the titles or the friend's duel
+const account = makeAccount({ onUser: name => { $('whoName').textContent = name; } });
+const askLogin = why => { show('menu', false); account.ask(() => show('menu', true), why); };
+show('menu', false);
+account.enter(() => {
+  if (invited) { show('menu', true); menu.duel(true, '', invited); history.replaceState(null, '', location.pathname); }
+  else if (!Q.has('nointro')) intro.start(() => show('menu', true)); else show('menu', true);
+}, () => { ended = true; });
+let ended = false;                                                        // the server no longer knows this log-in: ask again, but never in the middle of a race
+setInterval(() => { if (ended && state === 'menu' && !intro.active) { ended = false; askLogin('Please log in again.'); } }, 500);
 // Car models stream in behind the menu; each team's cars switch from the built-in design as its model arrives.
 function onModel(team, done, total) {
   boot(`car model ${team.id} ${team.glb ? 'loaded' : 'failed'} (${done}/${total})`);
@@ -3601,6 +3613,7 @@ const wheelLoad = loadSteeringWheel(PHONE, CAR_TEX[0]).then(() => boot('steering
 requestAnimationFrame(frame);
 // your own picture for My car, kept in this browser only
 if (ls('gp-art')) setCarArt(ls('gp-art')).then(() => { if (opts.my.on && opts.my.art && state === 'menu') buildGrid(); }, () => ls('gp-art', null));
+for (const k of ['helmet', 'suit']) if (ls('gp-art-' + k)) setGearArt(k, ls('gp-art-' + k)).then(() => { if (opts.my.on && state === 'menu') buildGrid(); }, () => ls('gp-art-' + k, null));
 
 // small hook so the game can be driven from automated tests
 window.__gp = { ghost, get duel() { return duel; }, step: dt => step(dt), startWeekend, startCrash, crashOut, spinOut, place, get wheelIn() { return wheelIn; }, get watch() { return watch; }, watchCar, TRACKS, startReplay, endReplay, aiIncident, updateEffects, skids, get parts() { return parts; }, initAudio, makePlan, rejoin, stratLap, get rr() { return rr; }, get vsc() { return vsc; }, deployVSC, lapped, needsSecond, startCoolDown, temps, tempGrip, get secBest() { return secBest; }, get form() { return form; }, endFormation, get parc() { return parc; }, endParc, get qs() { return qs; }, knockOut, penalise, licence, get gridApplied() { return gridApplied; }, get KAP() { return KAP; }, redFlag, endRed, get red() { return red; }, setTrack, camera, retire, get trackside() { return trackside; }, trackPos, get drsZones() { return drsZones; }, get state() { return state; }, get player() { return player; }, get cars() { return cars; }, keys, opts, get sess() { return sess; }, get wk() { return wk; }, get raceT() { return raceT; }, get N() { return N; }, get DS() { return DS; }, get TRACK_LEN() { return TRACK_LEN; }, order, wx, get sc() { return sc; }, get season() { return season; }, deploySC, skipCountdown() { goAt = cdT = 0; }, PIT, relS, COMPS, endSession, endPodium, addDamage, radio, setCam, get camMode() { return camMode; }, podium, startPodium, get engineVol() { return master ? master.gain.value : 0; } };

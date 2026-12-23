@@ -4,7 +4,7 @@
 export function makeRadio({ $, getCtx, muted, voiceOn }) {
   const box = $('radio'), who = $('rWho'), txt = $('rText'), chip = $('rChip');
   let queue = [], cur = null, lineI = 0, lineT = 0, lineDur = 0, speaking = false, team = null, driver = null, hideT = 0;
-  const last = new Map();
+  const last = new Map(), FRESH = { 1: 7, 2: 16 };             // seconds a waiting message stays worth saying, by prio (3: always)
   let now = 0;
 
   function setCar(t, d) { team = t; driver = d; chip.style.background = t.chip; }
@@ -58,6 +58,7 @@ export function makeRadio({ $, getCtx, muted, voiceOn }) {
     if (paused) return;
     if (!cur) {
       if (hideT > 0 && (hideT -= dt) <= 0) box.classList.add('hidden');
+      queue = queue.filter(q => !(now - q.at > FRESH[q.prio]));       // old news is dropped
       if (!queue.length) return;
       cur = queue.shift(); lineI = 0; startLine(); return;
     }
@@ -65,8 +66,9 @@ export function makeRadio({ $, getCtx, muted, voiceOn }) {
     if (lineT < lineDur) return;
     if (speaking) { if (lineT < lineDur + 3) return; speechSynthesis.cancel(); speaking = false; }
     click();
-    if (++lineI < cur.lines.length) { startLine(); return; }
-    cur = null; box.classList.remove('talk'); hideT = 0.6;
+    const waiting = queue[0]?.prio > cur.prio;                         // something that matters more: skip the rest of the chat
+    if (!waiting && ++lineI < cur.lines.length) { startLine(); return; }
+    cur = null; box.classList.remove('talk'); hideT = 0.6; if (waiting) update(0, false);
   }
   return { say, update, clear, setCar, get busy() { return !!cur; } };
 }
