@@ -52,10 +52,10 @@ export function makeSky() {
 // ───────────────────────── post-processing ─────────────────────────
 // MSAA scene → bloom → tone map/sRGB → grade (contrast, saturation, vignette, radial speed blur).
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, blur: { value: 0 }, sat: { value: 1.2 }, contrast: { value: 1.06 }, vig: { value: 0.32 } },
+  uniforms: { tDiffuse: { value: null }, blur: { value: 0 }, sat: { value: 1.2 }, contrast: { value: 1.06 }, bright: { value: 1 }, vig: { value: 0.32 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float blur, sat, contrast, vig; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float blur, sat, contrast, vig, bright; varying vec2 vUv;
     void main(){
       vec2 dir = vUv - vec2(0.5, 0.52); float r = length(dir);
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -64,7 +64,7 @@ const GradeShader = {
         for (int i = 1; i < 8; i++) acc += texture2D(tDiffuse, vUv - dir * k * float(i) * 0.012).rgb;
         c = acc / 8.0;
       }
-      c = (c - 0.5) * contrast + 0.5;
+      c = (c * bright - 0.5) * contrast + 0.5;
       float l = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(l), c, sat);
       c *= 1.0 - vig * smoothstep(0.35, 0.95, r);
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);

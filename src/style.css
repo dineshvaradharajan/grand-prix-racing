@@ -584,3 +584,19 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 .seg.tyres button { flex: 1 1 auto; min-width: 0; padding: 11px 5px; gap: 5px; }
 .seg.tyres button i { width: 14px; height: 14px; border-width: 3px; }
 @media (max-height: 500px) { .suRow span { display: none; } #brSetup { margin-top: 4px; gap: 5px; } .suSeg button { padding: 5px 10px; } }
+
+/* tuning */
+.sliders { display: grid; gap: 12px; }
+.sl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; }
+.sl b { font-size: 15px; } .sl output { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sl input { grid-column: 1 / -1; width: 100%; margin: 4px 0; height: 26px; accent-color: var(--red); cursor: pointer; touch-action: pan-y; }
+.sl input:disabled { opacity: .4; cursor: default; }
+.sl small { grid-column: 1 / -1; font-size: 12px; opacity: .7; }
+#picSliders { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
+.wideBtn { grid-column: 1 / -1; width: 100%; margin-top: 12px; font-size: 14px; }
+.setGrid > .wideBtn { margin-top: 0; }
+.tuNote { grid-column: 1 / -1; margin: 0; font-size: 13px; opacity: .7; }
+#brSu { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; max-width: 760px; }
+@media (max-width: 700px) and (min-height: 501px) { #brSu { grid-template-columns: 1fr; gap: 4px; } #brSu small { display: none; } }
+@media (max-height: 500px) { #brSu small { display: none; } #brSu .sl b, #brSu .sl output { font-size: 12px; } #brSu .sl input { margin: 0; } }
+.sl small { letter-spacing: .01em; text-transform: none; }

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=38">
+<link rel="stylesheet" href="./src/style.css?v=39">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v27';
+  const BUILD = 'v28';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
   // the time, and car models finishing in the background used to make that look like a crash.
@@ -51,6 +51,7 @@
       <button class="tile" data-mode="4"><b>WATCH A RACE</b><small>Sit back · TV cameras · follow any driver</small></button>
       <button class="tile hidden" id="duelBtn"><b>ONLINE DUEL</b><small>You against a friend, each on your own phone</small></button>
       <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, name and number</small></button>
+      <button class="tile alt" id="tuneBtn"><b>TUNING</b><small>Car setup · grip · damage · tyre wear · rivals</small></button>
       <button class="tile alt" id="optBtn"><b>OPTIONS</b><small>Graphics · sound · controls</small></button>
     </div>
   </section>
@@ -103,6 +104,17 @@
     <div class="setBox"><h4>RIVALS</h4><div id="diffChoices" class="seg"></div><p id="diffNote"></p></div>
     <div class="setBox"><h4>WEATHER</h4><div id="weatherChoices" class="seg"></div><p id="wxNote"></p></div>
     <div class="setBox"><h4>STARTING TYRE</h4><div id="tyreChoices" class="seg tyres"></div><p id="tyreNote"></p></div>
+    <button id="tuneBtn2" class="ghost wideBtn">TUNING: CAR SETUP, DAMAGE, TYRE WEAR AND MORE ›</button>
+  </div></section>
+
+  <section id="scrTune" class="mscr hidden"><div class="setGrid">
+    <div class="setBox"><h4>CAR SETUP</h4><div id="tuSetup"></div></div>
+    <div class="setBox"><h4>YOUR CAR</h4><div id="tuCar"></div></div>
+    <div class="setBox"><h4>RACE</h4><div id="tuRace"></div></div>
+    <div class="setBox"><h4>SAFETY CAR AND FLAGS</h4><div id="tuSC" class="seg"></div><p>Safety car, virtual safety car and red flag.</p>
+      <h4 style="margin-top:14px">RIVAL BREAKDOWNS</h4><div id="tuFail" class="seg"></div><p>Engines and gearboxes that fail in the race.</p>
+      <button id="tuReset" class="ghost wideBtn">BACK TO STANDARD</button></div>
+    <p class="tuNote">Online duels always use standard values for both players, apart from the car setup.</p>
   </div></section>
 
   <section id="scrAssist" class="mscr hidden">
@@ -121,6 +133,7 @@
     <div class="setBox"><h4>STEER WITH</h4><div id="steerChoices" class="seg"></div><p id="steerNote">Wheel, left and right buttons, or tilt the phone. Bluetooth controllers work too.</p></div>
     <div class="setBox"><h4>TOUCH WHEEL</h4><div id="wheelChoices" class="seg"></div><p>Quick reaches full lock with a smaller thumb movement.</p></div>
     <div class="setBox"><h4>CORNERING HELP</h4><div id="helpChoices" class="seg"></div><p>Touch controls only: the car turns in harder and slows itself when it is too fast for the corner.</p></div>
+    <div class="setBox wide"><h4>PICTURE</h4><div id="picSliders"></div><button id="picReset" class="ghost wideBtn">STANDARD PICTURE</button></div>
     <div class="setBox wide"><h4>KEYBOARD</h4><div class="keys">
       <b>W / ↑</b> throttle · <b>S / ↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> boost<br>
       <b>Q</b> pit request (cycles tyre) · <b>C</b> change camera · <b>B</b> look back · <b>R</b> reset to track · <b>P / Esc</b> pause · <b>M</b> mute
@@ -271,7 +284,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=79"></script>
+<script type="module" src="./src/main.js?v=80"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -46,6 +46,40 @@ const PRESETS = [
   ['Pro', { brake: false, steer: false, abs: false, tc: false, line: false }],
 ];
 
+// Sliders: [key, name, min, max, step, how to write the value, what it does]
+const side = (a, b) => v => v ? `${v > 0 ? b : a} ${Math.abs(v)}` : 'Middle', pct = v => v + '%';
+export const SETUP = [
+  ['wing', 'Rear wing', -50, 50, 5, side('Low', 'High'), 'Low is faster on the straights, high grips more in the corners.'],
+  ['bias', 'Brake balance', -50, 50, 5, side('Rear', 'Front'), 'Front stops harder but pushes wide, rear turns in on the brakes.'],
+  ['bal', 'Aero balance', -50, 50, 5, side('Rear', 'Front'), 'Front turns in sharper but the back is looser, rear is calmer.'],
+];
+const CAR = [
+  ['grip', 'Tyre grip', 70, 130, 5, pct, 'How well your tyres hold the road.'],
+  ['down', 'Downforce', 50, 150, 5, pct, 'Grip that grows with speed.'],
+  ['brake', 'Brakes', 60, 140, 5, pct, 'How hard your car stops.'],
+];
+const RACE = [
+  ['damage', 'Damage', 0, 200, 10, v => v ? pct(v) : 'Off', 'Every car. Off: hits never break a car or end a race.'],
+  ['wear', 'Tyre wear', 0, 300, 10, v => v ? pct(v) : 'Off', 'Every car. Higher means more pit stops.'],
+  ['aggro', 'Rival aggression', 0, 200, 10, v => v < 40 ? 'Timid' : v <= 80 ? 'Careful' : v <= 120 ? 'Normal' : v <= 160 ? 'Bold' : 'Ruthless', 'How late rivals brake and how close they pass.'],
+];
+const PICTURE = [
+  ['bright', 'Brightness', 60, 140, 5, pct], ['contrast', 'Contrast', 70, 130, 5, pct], ['sat', 'Colour', 0, 160, 5, pct],
+  ['sunH', 'Sun height', 10, 80, 1, v => v + '°'], ['sunA', 'Sun direction', 0, 359, 1, v => v + '°'],
+];
+export function sliders(el, list, obj, done, locked = false) {
+  el.innerHTML = ''; el.classList.add('sliders');
+  for (const [k, name, min, max, st, txt, note] of list) {
+    const row = document.createElement('label'); row.className = 'sl';
+    row.innerHTML = `<b>${name}</b><output></output><input type="range" min="${min}" max="${max}" step="${st}">${note ? `<small>${note}</small>` : ''}`;
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    inp.value = obj[k]; inp.disabled = locked; out.textContent = txt(obj[k]);
+    inp.oninput = () => { obj[k] = +inp.value; out.textContent = txt(obj[k]); done(k); };
+    inp.onkeydown = e => { if (/^(Arrow|Home|End|Page)/.test(e.code)) e.stopPropagation(); };
+    el.appendChild(row);
+  }
+}
+
 export function initMenu(api) {
   const { opts, PATTERNS, TEAMS, TRACKS, TRACK_INFO, COMPS, DIFFS, WEATHERS, ASSISTS, LAPS, fullLaps, CAMS, DRIVERS } = api;
   const lapsOf = (n, ti = opts.track) => n || fullLaps(ti);          // 0 = full Grand Prix distance
@@ -161,8 +195,19 @@ export function initMenu(api) {
       api.startTilt().then(ok => { opts.steerBy = ok ? 2 : opts.steerBy; $('steerNote').textContent = ok ? 'Hold the phone level and turn it like a wheel.' : 'This device did not allow motion sensors, so tilt is not available.'; api.applyOptions(); api.saveOpts(); render(); });
     });
     seg('wheelChoices', ['Smooth', 'Normal', 'Quick'], () => opts.wheel ?? 1, set(i => { opts.wheel = i; }));
+    sliders($('picSliders'), PICTURE, opts.pic, () => { api.applyPicture(); api.saveOpts(); });
     seg('helpChoices', ['Off', 'On'], () => opts.help === false ? 0 : 1, set(i => { opts.help = i === 1; }));
   }
+
+  // Tuning: car setup, your car and the race. Opened from the main menu or from the race settings (and goes back there).
+  let tuneFrom = -1;
+  function renderTune() {
+    sliders($('tuSetup'), SETUP, opts.su, api.saveOpts); sliders($('tuCar'), CAR, opts.adv, api.saveOpts); sliders($('tuRace'), RACE, opts.adv, api.saveOpts);
+    seg('tuSC', ['Off', 'On'], () => opts.adv.sc, i => { opts.adv.sc = i; }); seg('tuFail', ['Off', 'On'], () => opts.adv.fail, i => { opts.adv.fail = i; });
+  }
+  $('tuReset').onclick = () => { Object.assign(opts.su, api.TUNE0.su); Object.assign(opts.adv, api.TUNE0.adv); api.saveOpts(); render(); };
+  $('picReset').onclick = () => { Object.assign(opts.pic, api.TUNE0.pic); api.applyPicture(); api.saveOpts(); render(); };
+  for (const id of ['tuneBtn', 'tuneBtn2']) $(id).onclick = () => { tuneFrom = step; step = 'tune'; render(); };
 
   // My car: colours, pattern, name and number, with the car itself turning behind the panel
   const SWATCH = ['#e10600', '#ff7a00', '#ffd400', '#19b34a', '#00a7a0', '#1fa2ff', '#1436c9', '#6a2fd4', '#ff4fa0', '#ffffff', '#9aa1a8', '#111318'];
@@ -226,7 +271,7 @@ export function initMenu(api) {
     $('scrMain').classList.toggle('hidden', step !== -1);
     $('scrOptions').classList.toggle('hidden', step !== 'opt');
     $('scrDuel').classList.toggle('hidden', step !== 'duel'); $('nextBtn').classList.remove('hidden'); $('nextBtn').disabled = false;
-    $('scrMy').classList.toggle('hidden', step !== 'my');
+    $('scrMy').classList.toggle('hidden', step !== 'my'); $('scrTune').classList.toggle('hidden', step !== 'tune');
     STEPS.forEach((s, i) => $(s.id).classList.toggle('hidden', step !== i));
     $('mHead').classList.toggle('hidden', step === -1);
     $('mFoot').classList.toggle('hidden', step === -1);
@@ -234,6 +279,7 @@ export function initMenu(api) {
     api.setSide(step === 'my');
     api.setDim(step !== -1 && step !== 0 && step !== 'my');
     if (step === 'duel') { $('mMode').textContent = 'ONLINE'; $('mStep').textContent = 'DUEL'; $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; renderDuel(); return; }
+    if (step === 'tune') { $('mMode').textContent = 'YOUR RULES'; $('mStep').textContent = 'TUNING'; $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; $('nextBtn').textContent = 'DONE'; renderTune(); return; }
     if (step === 'my') { $('mMode').textContent = 'YOUR DESIGN'; $('mStep').textContent = 'MY CAR'; $('crumbs').innerHTML = ''; $('summary').innerHTML = ''; $('nextBtn').textContent = 'DONE'; renderMy(); return; }
     if (step === 'opt') {
       $('mMode').textContent = 'SETTINGS'; $('mStep').textContent = 'OPTIONS';
@@ -251,6 +297,7 @@ export function initMenu(api) {
   }
 
   function go(d) {
+    if (step === 'tune') { document.activeElement?.blur?.(); step = tuneFrom; render(); return; }
     if (step === 'duel') { if (d > 0) { if (!$('nextBtn').disabled && !$('nextBtn').classList.contains('hidden')) api.duel.start(); return; } duelNote = ''; if (api.duel.d) api.duel.leave(); else step = -1; render(); return; }
     if (step === 'opt' || step === 'my') { document.activeElement?.blur?.(); step = -1; render(); return; }
     const n = step + d;
