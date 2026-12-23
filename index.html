@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=39">
+<link rel="stylesheet" href="./src/style.css?v=40">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v28';
+  const BUILD = 'v29';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
   // the time, and car models finishing in the background used to make that look like a crash.
@@ -48,6 +48,7 @@
       <button class="tile" data-mode="0"><b>GRAND PRIX WEEKEND</b><small>Practice 1 · 2 · 3 · Qualifying · Sprint · Race</small></button>
       <button class="tile" data-mode="2"><b>CHAMPIONSHIP</b><small>5, 10 or 20 rounds · points carry over</small></button>
       <button class="tile" data-mode="3"><b>CAREER</b><small>Beat your teammate · earn offers from bigger teams</small></button>
+      <button class="tile" data-mode="5"><b>TIME TRIAL</b><small>Alone on track · beat your ghost and the lap record</small></button>
       <button class="tile" data-mode="4"><b>WATCH A RACE</b><small>Sit back · TV cameras · follow any driver</small></button>
       <button class="tile hidden" id="duelBtn"><b>ONLINE DUEL</b><small>You against a friend, each on your own phone</small></button>
       <button class="tile alt" id="myBtn"><b>MY CAR</b><small>Your colours, name and number</small></button>
@@ -99,9 +100,9 @@
   <section id="scrTrack" class="mscr hidden"><div id="trackCards" class="cards"></div></section>
 
   <section id="scrRace" class="mscr hidden"><div class="setGrid">
-    <div class="setBox"><h4>RACE LENGTH</h4><div id="lapChoices" class="seg"></div><p id="lapNote"></p></div>
+    <div class="setBox" id="lapBoxM"><h4>RACE LENGTH</h4><div id="lapChoices" class="seg"></div><p id="lapNote"></p></div>
     <div class="setBox hidden" id="roundBox"><h4>SEASON LENGTH</h4><div id="roundChoices" class="seg"></div><p>Rounds, starting from the circuit you picked.</p></div>
-    <div class="setBox"><h4>RIVALS</h4><div id="diffChoices" class="seg"></div><p id="diffNote"></p></div>
+    <div class="setBox" id="rivalBox"><h4>RIVALS</h4><div id="diffChoices" class="seg"></div><p id="diffNote"></p></div>
     <div class="setBox"><h4>WEATHER</h4><div id="weatherChoices" class="seg"></div><p id="wxNote"></p></div>
     <div class="setBox"><h4>STARTING TYRE</h4><div id="tyreChoices" class="seg tyres"></div><p id="tyreNote"></p></div>
     <button id="tuneBtn2" class="ghost wideBtn">TUNING: CAR SETUP, DAMAGE, TYRE WEAR AND MORE ›</button>
@@ -127,6 +128,7 @@
     <div class="setBox"><h4>SOUND</h4><div id="sndChoices" class="seg"></div><p>M mutes during a race.</p></div>
     <div class="setBox"><h4>DEFAULT CAMERA</h4><div id="camChoices" class="seg"></div><p>Press C to change camera while driving, B looks behind.</p></div>
     <div class="setBox"><h4>TEAM RADIO</h4><div id="radioChoices" class="seg"></div><p>Messages from your race engineer. Voice uses your browser's speech.</p></div>
+    <div class="setBox"><h4>GHOST CAR</h4><div id="ghostChoices" class="seg"></div><p>Your best lap as a see-through car, in practice, qualifying and time trials.</p></div>
     <div class="setBox"><h4>SPEED UNITS</h4><div id="unitChoices" class="seg"></div><p></p></div>
     <div class="setBox"><h4>VIBRATION</h4><div id="buzzChoices" class="seg"></div><p>Buzz on kerbs, hits and lights out. Android phones only: iPhone browsers do not allow vibration.</p></div>
     <div class="setBox"><h4>TOUCH CONTROLS</h4><div id="touchChoices" class="seg"></div><p>On-screen pedals and steering for phones and tablets.</p></div>
@@ -284,7 +286,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=80"></script>
+<script type="module" src="./src/main.js?v=81"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

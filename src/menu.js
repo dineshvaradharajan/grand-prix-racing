@@ -1,7 +1,7 @@
 // Menu flow: a main menu, then one screen per setup step (team → circuit → race → assists), plus a separate options screen.
 const $ = id => document.getElementById(id);
 
-const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP', 'CAREER', 'WATCH A RACE'];
+const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP', 'CAREER', 'WATCH A RACE', 'TIME TRIAL'];
 const STEPS = [
   { id: 'scrTeam', crumb: 'TEAM', title: 'TEAM & DRIVER' },
   { id: 'scrTrack', crumb: 'CIRCUIT', title: 'SELECT CIRCUIT' },
@@ -144,6 +144,9 @@ export function initMenu(api) {
       b.className = 'card' + (i === opts.track ? ' on' : '');
       b.innerHTML = `<canvas></canvas><b>${t.name}</b><div class="meta"><span>${(info.len / 1000).toFixed(2)} km</span><span></span></div><p>${TRACK_NOTES[i] || ''}</p>`;
       b.querySelector('.meta span:last-child').textContent = opts.mode === 2 || opts.mode === 3 ? roundTxt(i) : `${lapsFor(LAPS.indexOf(opts.laps), i)}`;
+      const rec = api.record(t.name);
+      if (rec) { const q = document.createElement('div'); q.className = 'rec'; q.textContent = `Your record ${api.fmt(rec.t)}`; b.insertBefore(q, b.querySelector('p')); }
+      if (opts.mode === 5) b.querySelector('.meta span:last-child').textContent = rec ? '' : 'No record yet';
       drawTrack(b.querySelector('canvas'), info, i === opts.track);
       b.onclick = () => { if (opts.track !== i) { opts.track = i; api.setTrack(i); api.buildGrid(); api.saveOpts(); } render(); };
       b.ondblclick = () => go(1);
@@ -153,6 +156,7 @@ export function initMenu(api) {
 
   function renderRace() {
     $('roundBox').classList.toggle('hidden', opts.mode !== 2 && opts.mode !== 3);
+    for (const id of ['lapBoxM', 'rivalBox']) $(id).classList.toggle('hidden', opts.mode === 5);
     seg('roundChoices', ['5', '10', '20'], () => [5, 10, 20].indexOf(opts.rounds), i => { opts.rounds = [5, 10, 20][i]; });
     seg('lapChoices', LAPS.map(n => n ? String(n) : 'FULL'), () => LAPS.indexOf(opts.laps), i => { opts.laps = LAPS[i]; });
     const km = TRACK_INFO[opts.track].len * lapsOf(opts.laps) / 1000;
@@ -163,7 +167,7 @@ export function initMenu(api) {
       opts.weather = i; api.setWeather();
       if (i === 2) opts.tyre = 4; else if (i === 0 && opts.tyre >= 3) opts.tyre = 1;
     });
-    $('wxNote').textContent = WX_NOTES[opts.weather];
+    $('wxNote').textContent = opts.mode === 5 ? ['Laps count for the record.', 'Laps count for the record while it is dry.', 'Wet laps do not count for the record.'][opts.weather] : WX_NOTES[opts.weather];
     seg('tyreChoices', COMPS.map(c => `<i style="border-color:${c.col}"></i>${c.n}`), () => opts.tyre, i => { opts.tyre = i; });
     $('tyreNote').textContent = TYRE_NOTES[opts.tyre]; api.showTyre();
   }
@@ -187,6 +191,7 @@ export function initMenu(api) {
     seg('sndChoices', ['Off', 'On'], () => opts.sound, set(i => { opts.sound = i; }));
     seg('camChoices', CAMS.map(c => c[0] + c.slice(1).toLowerCase()), () => opts.cam, set(i => { opts.cam = i; }));
     seg('radioChoices', ['Off', 'Text', 'Voice'], () => opts.radio, set(i => { opts.radio = i; }));
+    seg('ghostChoices', ['Off', 'On'], () => opts.ghost === false ? 0 : 1, set(i => { opts.ghost = i === 1; }));
     seg('unitChoices', ['km/h', 'mph'], () => opts.units, set(i => { opts.units = i; }));
     seg('buzzChoices', ['Off', 'On'], () => opts.buzz === false ? 0 : 1, set(i => { opts.buzz = i === 1; }));
     seg('touchChoices', ['Auto', 'On', 'Off'], () => opts.touch, set(i => { opts.touch = i; }));
@@ -262,7 +267,7 @@ export function initMenu(api) {
 
   function renderSummary() {
     const t = TEAMS[opts.team], d = opts.my.on ? opts.my : DRIVERS[t.id][opts.driver | 0], bits = [`${d.first[0]}. ${d.last} · ${t.name}`, TRACKS[opts.track].name];
-    if (step >= 2) bits.push(opts.laps ? `${opts.laps} laps` : `Full distance (${lapsOf(0)} laps)`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
+    if (step >= 2 && opts.mode === 5) bits.push(WEATHERS[opts.weather], COMPS[opts.tyre].n); else if (step >= 2) bits.push(opts.laps ? `${opts.laps} laps` : `Full distance (${lapsOf(0)} laps)`, DIFFS[opts.diff].n, WEATHERS[opts.weather], COMPS[opts.tyre].n);
     $('summary').innerHTML = bits.map(b => `<span>${b}</span>`).join('');
   }
 
@@ -291,7 +296,7 @@ export function initMenu(api) {
     $('mStep').textContent = STEPS[step].title;
     $('crumbs').innerHTML = STEPS.map((s, i) => `<li data-i="${i}" class="${i === step ? 'on' : i < step ? 'done' : ''}">${i + 1} ${s.crumb}</li>`).join('');
     $('crumbs').querySelectorAll('li').forEach(li => { li.onclick = () => { const i = +li.dataset.i; if (i <= step) { step = i; render(); } }; });
-    $('nextBtn').textContent = step === STEPS.length - 1 ? (opts.mode === 0 ? 'START WEEKEND' : opts.mode === 2 ? 'START SEASON' : opts.mode === 3 ? 'START CAREER' : opts.mode === 4 ? 'WATCH RACE' : 'START RACE') : 'NEXT ›';
+    $('nextBtn').textContent = step === STEPS.length - 1 ? (opts.mode === 0 ? 'START WEEKEND' : opts.mode === 2 ? 'START SEASON' : opts.mode === 3 ? 'START CAREER' : opts.mode === 4 ? 'WATCH RACE' : opts.mode === 5 ? 'START LAPS' : 'START RACE') : 'NEXT ›';
     [renderTeam, renderTrack, renderRace, renderAssist][step]();
     renderSummary();
   }

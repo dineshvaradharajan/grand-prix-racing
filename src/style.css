@@ -600,3 +600,5 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 @media (max-width: 700px) and (min-height: 501px) { #brSu { grid-template-columns: 1fr; gap: 4px; } #brSu small { display: none; } }
 @media (max-height: 500px) { #brSu small { display: none; } #brSu .sl b, #brSu .sl output { font-size: 12px; } #brSu .sl input { margin: 0; } }
 .sl small { letter-spacing: .01em; text-transform: none; }
+
+.card .rec { font-size: 13px; font-weight: 700; color: #ffd23c; margin-top: 4px; }
