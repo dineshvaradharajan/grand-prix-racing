@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grand Prix Racing</title>
-<link rel="stylesheet" href="./src/style.css?v=41">
+<link rel="stylesheet" href="./src/style.css?v=42">
 <script>
   // Startup log: each stage is saved, so the next load knows how far the last run got (phones use it to
   // fall back to one car model if loading them all crashed).
-  const BUILD = 'v30';
+  const BUILD = 'v31';
   const prevBoot = window.prevBoot = (() => { try { return localStorage.getItem('gp-boot'); } catch (e) { return null; } })();
   // In the background nothing may overwrite "closed": iOS throws away background tabs (and their graphics) all
   // the time, and car models finishing in the background used to make that look like a crash.
@@ -289,7 +289,7 @@
 <!-- replay of the last 40 s of a session from trackside TV cameras -->
 <div id="replayBar" class="hidden"><b>● REPLAY</b><span id="replayT"></span><button id="replayCam">CAMERA</button><button id="replayExit">EXIT ✕</button></div>
 
-<script type="module" src="./src/main.js?v=82"></script>
+<script type="module" src="./src/main.js?v=83"></script>
 <script>
   // keep the car models on the device after the first visit (sw.js)
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -74,8 +74,13 @@ button.ghost:hover { background: rgba(255, 255, 255, .12); }
 #teamName { font-size: clamp(26px, 4.5vw, 44px); font-weight: 800; font-style: italic; letter-spacing: .02em; }
 #teamStripe { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; }
 #teamDots { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
-#teamDots button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; }
-#teamDots button.on { border-color: #fff; transform: scale(1.2); }
+#teamDots button { width: 58px; padding: 6px 4px 4px; border: 2px solid transparent; border-radius: 6px; background: var(--panel); color: #fff; cursor: pointer; }
+#teamDots svg { display: block; width: 42px; height: 42px; margin: 0 auto; }
+#teamDots small { display: block; margin-top: 2px; font-size: 11px; font-weight: 700; letter-spacing: .06em; opacity: .75; }
+#teamDots button:hover { border-color: rgba(255,255,255,.4); }
+#teamDots button.on { border-color: #fff; background: rgba(255,255,255,.18); } #teamDots button.on small { opacity: 1; }
+@media (max-width: 700px) { #teamDots { gap: 6px; } #teamDots button { width: 50px; } #teamDots svg { width: 34px; height: 34px; } }
+@media (max-height: 500px) { #teamDots { gap: 5px; margin-top: 8px; } #teamDots button { width: 46px; padding: 4px 2px 2px; } #teamDots svg { width: 28px; height: 28px; } #teamDots small { font-size: 10px; margin-top: 0; } }
 
 /* circuit cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; width: min(1040px, 100%); margin: auto 0; }

@@ -76,6 +76,7 @@ Put a `.glb` in `assets/cars/` and add `model: 'assets/cars/<file>.glb'` to that
 ## Files
 - `src/car.js`  – the car design (built in code) and the team list/colours
 - `src/main.js` – track, physics, AI, HUD, touch controls, race flow
+- `src/logos.js` – the team emblems in the menu (original drawings, not the teams' real logos)
 - `src/ghost.js` – lap records and the ghost car
 - `src/menu.js` – the menu screens (main menu, setup steps, options)
 - `src/scenery.js` – trackside scenery: gravel traps, barriers and tyre walls, catch fences, brake boards, pit building, grandstands, bridge, trees, horizon

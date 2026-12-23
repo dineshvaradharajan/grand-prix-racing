@@ -1,4 +1,5 @@
 // Menu flow: a main menu, then one screen per setup step (team → circuit → race → assists), plus a separate options screen.
+import { teamLogo, CODES } from './logos.js?v=1';
 const $ = id => document.getElementById(id);
 
 const MODES = ['GRAND PRIX WEEKEND', 'QUICK RACE', 'CHAMPIONSHIP', 'CAREER', 'WATCH A RACE', 'TIME TRIAL'];
@@ -117,7 +118,7 @@ export function initMenu(api) {
     const dots = $('teamDots'); dots.innerHTML = '';
     TEAMS.forEach((tm, i) => {
       const b = document.createElement('button'); b.title = tm.name;
-      b.style.background = `linear-gradient(135deg, ${tm.primary} 0 58%, ${tm.secondary} 58% 80%, ${tm.accent} 80%)`;
+      b.ariaLabel = tm.name; b.innerHTML = `${teamLogo(tm.id)}<small>${CODES[tm.id]}</small>`;
       if (i === opts.team) b.classList.add('on');
       b.onclick = () => pickTeam(i);
       dots.appendChild(b);

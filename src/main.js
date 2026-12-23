@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TEAMS, PATTERNS, buildCar, loadTeamModels, loadSteeringWheel, setTyres, setCarArt, WHEEL_RADIUS } from './car.js?v=23';
 import { makeSky, makePost, makeParticles } from './fx.js?v=10';
 import { buildScenery } from './scenery.js?v=10';
-import { initMenu, sliders, SETUP } from './menu.js?v=21';
+import { initMenu, sliders, SETUP } from './menu.js?v=22';
 import { DRIVERS, driverOf, shortName, fullName, setOwnDriver } from './drivers.js?v=11';
 import { makeGhost } from './ghost.js?v=1';
 import { makeRadio } from './radio.js?v=10';
